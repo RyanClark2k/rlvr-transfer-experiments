@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import datetime
 import json
 import os
 import time
@@ -114,8 +115,25 @@ async def train(cfg: TrainConfig) -> None:
             loss_fn_inputs={k: v for k, v in d.loss_fn_inputs.items() if k != "mask"},
         )
 
-    os.makedirs(cfg.output_dir, exist_ok=True)
+    # Each run writes to a fresh timestamped subdirectory inside output_dir
+    # so prior runs are never clobbered. `latest` symlink points at the most
+    # recent run for convenience.
+    timestamp = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+    run_dir = os.path.join(cfg.output_dir, timestamp)
+    os.makedirs(run_dir, exist_ok=True)
+    latest_link = os.path.join(cfg.output_dir, "latest")
+    if os.path.islink(latest_link) or os.path.exists(latest_link):
+        try:
+            os.remove(latest_link)
+        except IsADirectoryError:
+            pass  # legacy non-symlink directory; leave it alone
+    try:
+        os.symlink(timestamp, latest_link)
+    except OSError:
+        pass  # symlinks not available; no big deal
+    cfg.output_dir = run_dir
     _dump_config(cfg)
+    print(f"[init] run dir: {run_dir}")
 
     # 1. Service + LoRA training client.
     svc = tinker.ServiceClient()
@@ -222,13 +240,26 @@ async def train(cfg: TrainConfig) -> None:
         row["phase"] = _phase_label(step, cfg.curriculum)
         log_rows.append(row)
 
+        # Fail loud on ANY length-limit truncation. Silent truncation is how
+        # we got burned last time: rollouts that hit the ceiling produce
+        # poisoned gradient signal and artificially low rewards.
+        if stats.hit_length_limit_rate > 0.0:
+            _dump_log(log_rows, cfg.output_dir)
+            raise RuntimeError(
+                f"[step {step}] {stats.hit_length_limit_rate:.0%} of rollouts "
+                f"hit max_new_tokens={cfg.max_new_tokens}. "
+                f"Response lengths (max={stats.response_len_max}). "
+                f"Either raise max_new_tokens OR fix whatever is causing "
+                f"runaway generation. Aborting."
+            )
+
         if step % cfg.log_every == 0:
             print(
                 f"[step {step:5d}] r={stats.reward_mean:.3f}±{stats.reward_std:.3f} "
                 f"parse={stats.parseable_rate:.2f} correct={stats.correct_rate:.2f} "
                 f"q={stats.quality_ratio_mean:.2f} "
                 f"resp_len={stats.response_len_mean:.0f}"
-                f"(max={stats.response_len_max},hit_lim={stats.hit_length_limit_rate:.0%}) "
+                f"(max={stats.response_len_max}) "
                 f"tok={stats.sample_tokens}/{stats.prompt_tokens} "
                 f"${stats.cost_usd:.3f} cum=${totals.total_cost_usd:.2f} "
                 f"dt={dt:.0f}s"

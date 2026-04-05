@@ -8,7 +8,11 @@ model:
   # Tinker's served list excludes all small Qwen3 Base models despite
   # tinker_cookbook/model_info.py listing them. Use the instruct variant.
   name: Qwen/Qwen3-4B-Instruct-2507
-  max_new_tokens: 1024     # Qwen3-Instruct burns ~200-400 tokens on CoT preamble
+  max_new_tokens: 30000    # Full Qwen3-4B context (32K) minus prompt headroom.
+                           # Ceiling effectively eliminated as a variable; if
+                           # a response needs more than this, there is a
+                           # separate bug (runaway loop) that we must fix.
+                           # Run aborts immediately if ceiling is ever hit.
   lora_rank: 16            # smaller rank for smoke test
 
 training:
