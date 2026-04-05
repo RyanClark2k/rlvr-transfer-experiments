@@ -103,6 +103,14 @@ async def train(cfg: TrainConfig) -> None:
     from tinker_cookbook.rl.metrics import incorporate_kl_penalty
     from tinker_cookbook.rl.rollouts import do_group_rollout
 
+    def _strip_mask(d):
+        # The Tinker server rejects a "mask" key in loss_fn_inputs; the
+        # cookbook's train_step strips it before the API call.
+        return tinker.Datum(
+            model_input=d.model_input,
+            loss_fn_inputs={k: v for k, v in d.loss_fn_inputs.items() if k != "mask"},
+        )
+
     os.makedirs(cfg.output_dir, exist_ok=True)
     _dump_config(cfg)
 
@@ -187,7 +195,7 @@ async def train(cfg: TrainConfig) -> None:
 
         # 4f. Forward-backward + optim step, overlapped.
         fb_fut = await tc.forward_backward_async(
-            data=data_D, loss_fn="importance_sampling",
+            data=[_strip_mask(d) for d in data_D], loss_fn="importance_sampling",
         )
         opt_fut = await tc.optim_step_async(
             AdamParams(learning_rate=cfg.learning_rate),
