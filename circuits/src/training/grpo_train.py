@@ -31,6 +31,9 @@ from src.reward.reward_fn import RewardConfig, compute_reward
 from src.training.curriculum import CurriculumPhase, curriculum_from_config
 from src.training.dataset import BoolMinDataset, BoolMinDatasetConfig
 from src.training.instance_stream import InstanceStream
+from src.training.train_metrics import (
+    RunTotals, StepStats, dump_sample_rollouts, extract_step_stats,
+)
 
 
 # ---- Config ----------------------------------------------------------------
@@ -155,6 +158,7 @@ async def train(cfg: TrainConfig) -> None:
 
     # 4. Training loop.
     log_rows: list[dict] = []
+    totals = RunTotals()
     for step in range(cfg.gradient_steps):
         t0 = time.time()
 
@@ -206,41 +210,54 @@ async def train(cfg: TrainConfig) -> None:
         # 4g. Refresh sampler with updated weights.
         sc = await tc.save_weights_and_get_sampling_client_async(name=f"step_{step}")
 
-        # 4h. Log + maybe checkpoint.
+        # 4h. Aggregate metrics + cost + log.
         dt = time.time() - t0
-        mean_reward = _mean_reward(traj_groups)
-        row = {
-            "step": step, "mean_reward": mean_reward, "dt_sec": dt,
-            "n_groups": len(traj_groups), **{f"kl_{k}": v for k, v in kl_metrics.items()},
-        }
+        stats = extract_step_stats(
+            step=step, dt_sec=dt, model_name=cfg.model_name,
+            traj_groups=traj_groups, kl_metrics=kl_metrics, kl_enabled=ref_sc is not None,
+        )
+        totals.add(stats)
+        row = stats.to_dict()
+        row["cum_cost_usd"] = round(totals.total_cost_usd, 4)
+        row["phase"] = _phase_label(step, cfg.curriculum)
         log_rows.append(row)
+
         if step % cfg.log_every == 0:
             print(
-                f"[step {step:5d}] reward={mean_reward:.3f} groups={len(traj_groups)} "
-                f"dt={dt:.1f}s phase={_phase_label(step, cfg.curriculum)}"
+                f"[step {step:5d}] r={stats.reward_mean:.3f}±{stats.reward_std:.3f} "
+                f"parse={stats.parseable_rate:.2f} correct={stats.correct_rate:.2f} "
+                f"q={stats.quality_ratio_mean:.2f} "
+                f"resp_len={stats.response_len_mean:.0f}"
+                f"(max={stats.response_len_max},hit_lim={stats.hit_length_limit_rate:.0%}) "
+                f"tok={stats.sample_tokens}/{stats.prompt_tokens} "
+                f"${stats.cost_usd:.3f} cum=${totals.total_cost_usd:.2f} "
+                f"dt={dt:.0f}s"
             )
+
+        # Persist log every step (cheap, and survives crashes).
+        _dump_log(log_rows, cfg.output_dir)
+
+        # Save sample rollouts periodically for eyeballing.
+        if step % max(1, cfg.log_every) == 0:
+            dump_sample_rollouts(
+                step=step, traj_groups=traj_groups, renderer=renderer,
+                out_dir=os.path.join(cfg.output_dir, "sample_rollouts"),
+            )
+
         if step and step % cfg.save_every == 0:
             await tc.save_state_async(name=f"step_{step:06d}")
-            _dump_log(log_rows, cfg.output_dir)
 
     await tc.save_state_async(name="final")
     _dump_log(log_rows, cfg.output_dir)
-    print(f"[done] training complete after {cfg.gradient_steps} steps")
+    print(f"[done] {cfg.gradient_steps} steps, total cost ${totals.total_cost_usd:.2f}")
+    print(
+        f"  tokens: prompt={totals.total_prompt_tokens:,} "
+        f"sample={totals.total_sample_tokens:,} train={totals.total_train_tokens:,} "
+        f"kl_ref={totals.total_kl_prefill_tokens:,}"
+    )
 
 
 # ---- Helpers ---------------------------------------------------------------
-
-def _mean_reward(traj_groups) -> float:
-    rewards: list[float] = []
-    for g in traj_groups:
-        # TrajectoryGroup has get_total_rewards() per doc.
-        try:
-            rewards.extend(g.get_total_rewards())
-        except AttributeError:
-            if hasattr(g, "rewards"):
-                rewards.extend(g.rewards)
-    return sum(rewards) / len(rewards) if rewards else 0.0
-
 
 def _phase_label(step: int, curriculum: tuple[CurriculumPhase, ...]) -> str:
     for phase in curriculum:

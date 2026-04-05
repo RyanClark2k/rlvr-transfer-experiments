@@ -101,13 +101,26 @@ For each difficulty tier:
 
 ### Base Models
 
-| Model | Parameters | Rationale |
-|-------|-----------|-----------|
-| Qwen2.5-3B-Base | 3B | Small, fast iteration, strong baseline for RLVR (see NP-Engine) |
-| Qwen2.5-7B-Base | 7B | Primary model, matches NP-Engine for comparison |
-| Qwen3-4B-Base | 4B | Newer architecture, good RLVR results in literature |
+**Originally targeted** (not available on Tinker's served list):
+| Model | Parameters |
+|-------|-----------|
+| Qwen2.5-3B-Base | 3B |
+| Qwen2.5-7B-Base | 7B |
+| Qwen3-4B-Base | 4B |
 
-Start with 3B for rapid prototyping, run main experiments on 7B.
+**Actual models used** — Tinker only serves a subset of Qwen3, and no small
+Qwen3 base models. We use the instruct-tuned variants instead:
+
+| Model | Parameters | $/M tokens | Role |
+|-------|-----------|------------|------|
+| Qwen3-4B-Instruct-2507 | 4B | $0.22 | Smoke test + pilot |
+| Qwen3-8B | 8B | $0.40 | Main experiment |
+| Llama-3.2-1B | 1B | $0.09 | Cheapest fallback (needs HF_TOKEN) |
+
+Trade-off: instruct-tuned models have already been RL'd on general tasks, so
+"does RLVR improve reasoning?" is a slightly weaker claim than on base models.
+Partially mitigated by the novelty of Boolean-minimization distribution. See
+`docs/tinker_notes.md` §"Verified API corrections" for the served-model list.
 
 ### Training Configuration
 

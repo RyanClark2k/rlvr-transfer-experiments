@@ -81,6 +81,7 @@ class BoolMinEnv(ProblemEnv):
         # Extend metrics with our custom signals.
         metrics = dict(result.metrics)
         if self._last_breakdown is not None:
+            metrics["parseable"] = float(self._last_breakdown.parseable)
             metrics["quality_ratio"] = float(self._last_breakdown.quality_ratio or 0.0)
             metrics["model_gates"] = float(self._last_breakdown.model_gates or 0)
             metrics["ref_gates"] = float(self._last_breakdown.ref_gates)
