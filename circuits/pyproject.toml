@@ -13,9 +13,8 @@ dependencies = [
 
 [project.optional-dependencies]
 train = [
-    "torch>=2.1",
-    "transformers>=4.40",
-    # tinker: installed separately per thinking-machines-lab instructions
+    "tinker",
+    "tinker-cookbook",
 ]
 eval = [
     "lm-eval>=0.4.0",

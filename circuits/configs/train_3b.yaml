@@ -1,19 +1,32 @@
-# Pilot training config (Qwen2.5-3B-Base).
-# See experiment.md §"Training Configuration".
+# Pilot training config.
+# experiment.md originally targeted Qwen2.5-3B-Base, but Tinker only supports
+# Qwen3-*. Qwen3-4B-Base is the closest small-base-model substitute (uses
+# `role_colon` renderer). Swap to Qwen3-0.6B or Qwen3-1.7B for ultra-cheap
+# smoke tests.
 
 model:
-  name: Qwen/Qwen2.5-3B
+  name: Qwen/Qwen3-4B-Base
   max_new_tokens: 2048
+  lora_rank: 32
 
 training:
   algorithm: GRPO
-  learning_rate: 1.0e-6
+  # RL LR per Tinker cookbook recommendation (1e-5 to 4e-5), not the
+  # supervised-learning 1e-6 default.
+  learning_rate: 2.0e-5
   batch_size: 256
   num_generations: 8
   kl_coeff: 0.01
+  kl_discount: 1.0
   entropy_bonus: 0.01
   gradient_steps: 5000
   warmup_steps: 100
+  temperature: 1.0
+
+data:
+  pool_dir: data/training_pools
+
+seed: 0
 
 reward:
   correctness_weight: 1.0
@@ -35,3 +48,4 @@ output:
   dir: runs/pilot_3b
   save_every: 500
   eval_every: 250
+  log_every: 10

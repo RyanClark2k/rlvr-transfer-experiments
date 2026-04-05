@@ -1,0 +1,43 @@
+# Smoke-test config: ~minimal Tinker credit spend to surface runtime issues
+# before the real pilot. Uses Qwen3-0.6B, tiny batch, 10 steps.
+#
+# Expected cost: << $1 of credits. Run this FIRST after setting TINKER_API_KEY.
+
+model:
+  # Tinker doesn't have Qwen3-0.6B-Base — only the instruct-tuned 0.6B.
+  # That's fine for a smoke test (we're testing the pipeline, not learning).
+  name: Qwen/Qwen3-0.6B
+  max_new_tokens: 256      # enough for a short boolean expression on Easy
+  lora_rank: 16            # smaller rank for smoke test
+
+training:
+  algorithm: GRPO
+  learning_rate: 2.0e-5
+  batch_size: 4            # 4 prompts per step
+  num_generations: 4       # 4 rollouts per prompt -> 16 total per step
+  kl_coeff: 0.0            # disable KL for smoke test (simpler)
+  kl_discount: 1.0
+  entropy_bonus: 0.01
+  gradient_steps: 10       # just enough to confirm the loop closes cleanly
+  warmup_steps: 0
+  temperature: 1.0
+
+data:
+  pool_dir: data/training_pools
+
+seed: 0
+
+reward:
+  correctness_weight: 1.0
+  quality_weight: 0.5
+  format_reward: 0.1
+
+curriculum:
+  phases:
+    - { start: 0, end: 10, tiers: [easy] }   # easy only for smoke
+
+output:
+  dir: runs/smoke
+  save_every: 100          # effectively: never, within 10 steps
+  eval_every: 100
+  log_every: 1

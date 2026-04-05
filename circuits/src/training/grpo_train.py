@@ -1,52 +1,308 @@
-"""GRPO training loop for BoolMin-RLVR.
+"""GRPO training loop for BoolMin-RLVR on Tinker.
 
-Uses tinker (https://github.com/thinking-machines-lab/tinker) for the
-on-policy RL machinery. This module is responsible for:
+Structure mirrors the canonical GRPO pattern in `docs/tinker_notes.md`:
+    1. Build TrainingClient + initial SamplingClient
+    2. Loop:
+         a. Sample batch of prompts from curriculum-driven dataset
+         b. Roll out G completions per prompt via do_group_rollout
+         c. Compute advantages, assemble Datum list
+         d. Incorporate KL penalty if kl_coeff > 0
+         e. forward_backward_async + optim_step_async (overlapped)
+         f. Refresh sampling client with new weights
 
-    1. loading the config + base model
-    2. constructing a per-step batch by sampling tiers from the curriculum and
-       generating fresh TruthTable instances on the fly
-    3. formatting prompts, sampling G rollouts per prompt
-    4. scoring rollouts (via reward_server or direct function call)
-    5. running a GRPO update
-
-See experiment.md §"Training Pipeline".
+Usage:
+    python -m src.training.grpo_train --config configs/train_3b.yaml
+    python -m src.training.grpo_train --config configs/train_3b.yaml --dry-run
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import argparse
+import asyncio
+import json
+import os
+import time
+from dataclasses import asdict, dataclass
 
+import yaml
+
+from src.data.format import format_prompt
+from src.reward.reward_fn import RewardConfig, compute_reward
+from src.training.curriculum import CurriculumPhase, curriculum_from_config
+from src.training.dataset import BoolMinDataset, BoolMinDatasetConfig
+from src.training.instance_stream import InstanceStream
+
+
+# ---- Config ----------------------------------------------------------------
 
 @dataclass
 class TrainConfig:
-    # Populated from configs/*.yaml; see experiment.md §"Training Configuration".
     model_name: str
+    lora_rank: int
     learning_rate: float
     batch_size: int
-    num_generations: int
+    group_size: int
     max_new_tokens: int
     kl_coeff: float
-    entropy_bonus: float
+    kl_discount: float
     gradient_steps: int
     warmup_steps: int
-    reward_config: dict
-    curriculum_config: dict
+    temperature: float
+    pool_dir: str
+    reward_config: RewardConfig
+    curriculum: tuple[CurriculumPhase, ...]
     output_dir: str
+    save_every: int
+    log_every: int
+    seed: int
 
 
 def load_config(path: str) -> TrainConfig:
-    raise NotImplementedError
+    with open(path) as f:
+        cfg = yaml.safe_load(f)
+
+    reward_cfg = RewardConfig(
+        correctness_weight=cfg["reward"]["correctness_weight"],
+        quality_weight=cfg["reward"]["quality_weight"],
+        format_reward=cfg["reward"]["format_reward"],
+    )
+    curriculum = curriculum_from_config(cfg["curriculum"]["phases"])
+
+    return TrainConfig(
+        model_name=cfg["model"]["name"],
+        lora_rank=cfg["model"].get("lora_rank", 32),
+        learning_rate=cfg["training"]["learning_rate"],
+        batch_size=cfg["training"]["batch_size"],
+        group_size=cfg["training"]["num_generations"],
+        max_new_tokens=cfg["model"]["max_new_tokens"],
+        kl_coeff=cfg["training"]["kl_coeff"],
+        kl_discount=cfg["training"].get("kl_discount", 1.0),
+        gradient_steps=cfg["training"]["gradient_steps"],
+        warmup_steps=cfg["training"]["warmup_steps"],
+        temperature=cfg["training"].get("temperature", 1.0),
+        pool_dir=cfg.get("data", {}).get("pool_dir", "data/training_pools"),
+        reward_config=reward_cfg,
+        curriculum=curriculum,
+        output_dir=cfg["output"]["dir"],
+        save_every=cfg["output"]["save_every"],
+        log_every=cfg["output"].get("log_every", 10),
+        seed=cfg.get("seed", 0),
+    )
 
 
-def train(config: TrainConfig) -> None:
-    """Main training loop."""
-    raise NotImplementedError
+# ---- Main training loop ----------------------------------------------------
 
+async def train(cfg: TrainConfig) -> None:
+    import tinker
+    from tinker import AdamParams, SamplingParams
+    from tinker_cookbook import model_info, renderers
+    from tinker_cookbook.completers import TinkerTokenCompleter
+    from tinker_cookbook.rl.data_processing import (
+        assemble_training_data, compute_advantages, remove_constant_reward_groups,
+    )
+    from tinker_cookbook.rl.metrics import incorporate_kl_penalty
+    from tinker_cookbook.rl.rollouts import do_group_rollout
+
+    os.makedirs(cfg.output_dir, exist_ok=True)
+    _dump_config(cfg)
+
+    # 1. Service + LoRA training client.
+    svc = tinker.ServiceClient()
+    tc = await svc.create_lora_training_client_async(
+        base_model=cfg.model_name, rank=cfg.lora_rank,
+    )
+    print(f"[init] training client: {cfg.model_name} (LoRA rank {cfg.lora_rank})")
+
+    # 2. Renderer (matched to the base model) + dataset.
+    tokenizer = tc.get_tokenizer()
+    renderer_name = model_info.get_recommended_renderer_name(cfg.model_name)
+    renderer = renderers.get_renderer(renderer_name, tokenizer=tokenizer)
+    print(f"[init] renderer: {renderer_name}")
+
+    dataset = BoolMinDataset(
+        config=BoolMinDatasetConfig(
+            pool_dir=cfg.pool_dir,
+            group_size=cfg.group_size,
+            reward_config=cfg.reward_config,
+            curriculum=cfg.curriculum,
+            format_coef=cfg.reward_config.format_reward,
+            seed=cfg.seed,
+        ),
+        renderer=renderer,
+    )
+    print(f"[init] dataset tier sizes = {dataset.stream.tier_sizes()}")
+
+    # 3. Initial sampling client + KL reference (base model snapshot).
+    sc = await tc.save_weights_and_get_sampling_client_async(name="init")
+    ref_sc = None
+    if cfg.kl_coeff > 0:
+        # KL reference = base model weights, captured right after init and
+        # never updated. Same snapshot as `sc` on step 0.
+        ref_sc = sc
+
+    sampling_params = SamplingParams(
+        max_tokens=cfg.max_new_tokens,
+        temperature=cfg.temperature,
+    )
+
+    # 4. Training loop.
+    log_rows: list[dict] = []
+    for step in range(cfg.gradient_steps):
+        t0 = time.time()
+
+        # Policy wraps the sampling client with decode settings.
+        policy = TinkerTokenCompleter(
+            sampling_client=sc,
+            max_tokens=cfg.max_new_tokens,
+            temperature=cfg.temperature,
+        )
+
+        # 4a. Batch of builders (one per prompt, each produces G envs).
+        builders = dataset.get_batch(step=step, batch_size=cfg.batch_size)
+
+        # 4b. Rollouts (G per prompt), concurrently.
+        traj_groups = await asyncio.gather(*[
+            do_group_rollout(env_group_builder=b, policy=policy)
+            for b in builders
+        ])
+
+        # 4c. Filter constant-reward groups (zero-gradient).
+        traj_groups = remove_constant_reward_groups(traj_groups)
+        if not traj_groups:
+            print(f"[step {step}] all groups had constant rewards, skipping update")
+            continue
+
+        # 4d. Advantages + Datum assembly.
+        advantages = compute_advantages(traj_groups)
+        data_D, _metadata = assemble_training_data(traj_groups, advantages)
+
+        # 4e. KL penalty (sync function; modifies Datums in place).
+        kl_metrics: dict = {}
+        if ref_sc is not None:
+            kl_metrics = incorporate_kl_penalty(
+                data_D, ref_sc,
+                kl_penalty_coef=cfg.kl_coeff,
+                kl_discount_factor=cfg.kl_discount,
+            )
+
+        # 4f. Forward-backward + optim step, overlapped.
+        fb_fut = await tc.forward_backward_async(
+            data=data_D, loss_fn="importance_sampling",
+        )
+        opt_fut = await tc.optim_step_async(
+            AdamParams(learning_rate=cfg.learning_rate),
+        )
+        fb_fut.result()
+        opt_fut.result()
+
+        # 4g. Refresh sampler with updated weights.
+        sc = await tc.save_weights_and_get_sampling_client_async(name=f"step_{step}")
+
+        # 4h. Log + maybe checkpoint.
+        dt = time.time() - t0
+        mean_reward = _mean_reward(traj_groups)
+        row = {
+            "step": step, "mean_reward": mean_reward, "dt_sec": dt,
+            "n_groups": len(traj_groups), **{f"kl_{k}": v for k, v in kl_metrics.items()},
+        }
+        log_rows.append(row)
+        if step % cfg.log_every == 0:
+            print(
+                f"[step {step:5d}] reward={mean_reward:.3f} groups={len(traj_groups)} "
+                f"dt={dt:.1f}s phase={_phase_label(step, cfg.curriculum)}"
+            )
+        if step and step % cfg.save_every == 0:
+            await tc.save_state_async(name=f"step_{step:06d}")
+            _dump_log(log_rows, cfg.output_dir)
+
+    await tc.save_state_async(name="final")
+    _dump_log(log_rows, cfg.output_dir)
+    print(f"[done] training complete after {cfg.gradient_steps} steps")
+
+
+# ---- Helpers ---------------------------------------------------------------
+
+def _mean_reward(traj_groups) -> float:
+    rewards: list[float] = []
+    for g in traj_groups:
+        # TrajectoryGroup has get_total_rewards() per doc.
+        try:
+            rewards.extend(g.get_total_rewards())
+        except AttributeError:
+            if hasattr(g, "rewards"):
+                rewards.extend(g.rewards)
+    return sum(rewards) / len(rewards) if rewards else 0.0
+
+
+def _phase_label(step: int, curriculum: tuple[CurriculumPhase, ...]) -> str:
+    for phase in curriculum:
+        if phase.start_step <= step < phase.end_step:
+            return "+".join(t.value for t in phase.tiers)
+    return "+".join(t.value for t in curriculum[-1].tiers)
+
+
+def _dump_config(cfg: TrainConfig) -> None:
+    path = os.path.join(cfg.output_dir, "train_config.json")
+    with open(path, "w") as f:
+        d = {
+            **{k: v for k, v in asdict(cfg).items()
+               if k not in ("reward_config", "curriculum")},
+            "reward_config": asdict(cfg.reward_config),
+            "curriculum": [
+                {"start": p.start_step, "end": p.end_step,
+                 "tiers": [t.value for t in p.tiers]}
+                for p in cfg.curriculum
+            ],
+        }
+        json.dump(d, f, indent=2)
+
+
+def _dump_log(rows: list[dict], out_dir: str) -> None:
+    path = os.path.join(out_dir, "train_log.jsonl")
+    with open(path, "w") as f:
+        for row in rows:
+            f.write(json.dumps(row) + "\n")
+
+
+# ---- CLI -------------------------------------------------------------------
 
 def main() -> None:
-    """CLI entry point: parse --config arg, call train()."""
-    raise NotImplementedError
+    p = argparse.ArgumentParser()
+    p.add_argument("--config", required=True)
+    p.add_argument("--dry-run", action="store_true",
+                   help="validate dataset + reward without calling Tinker")
+    args = p.parse_args()
+
+    cfg = load_config(args.config)
+    print(f"[config] loaded {args.config}:")
+    print(f"  model={cfg.model_name} rank={cfg.lora_rank} lr={cfg.learning_rate}")
+    print(f"  batch={cfg.batch_size} G={cfg.group_size} steps={cfg.gradient_steps}")
+
+    if args.dry_run:
+        _dry_run(cfg)
+        return
+
+    asyncio.run(train(cfg))
+
+
+def _dry_run(cfg: TrainConfig) -> None:
+    import random
+    stream = InstanceStream(pool_dir=cfg.pool_dir)
+    print(f"[dry-run] tier sizes: {stream.tier_sizes()}")
+    rng = random.Random(cfg.seed)
+    for step in (0, 1200, 3000):
+        inst = stream.sample(step=step, curriculum=cfg.curriculum, rng=rng)
+        prompt = format_prompt(inst.truth_table)
+        br = compute_reward(
+            truth_table=inst.truth_table,
+            model_output=inst.reference.render(),
+            reference=inst.reference,
+            config=cfg.reward_config,
+        )
+        print(f"[dry-run] step={step:5d} tier={inst.tier.value:7s} "
+              f"n_in={inst.truth_table.num_inputs} ref_nodes={inst.reference.gate_count} "
+              f"self_reward={br.total:.3f}")
+        print(f"  prompt[:120]: {prompt[:120].replace(chr(10), ' / ')}...")
 
 
 if __name__ == "__main__":
