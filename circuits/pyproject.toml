@@ -1,0 +1,30 @@
+[project]
+name = "boolmin-rlvr"
+version = "0.0.1"
+description = "Boolean Circuit Minimization as RLVR Training for General Reasoning"
+requires-python = ">=3.10"
+dependencies = [
+    "pyeda>=0.29.0",
+    "numpy",
+    "pyyaml",
+    "jsonlines",
+    "pandas",
+]
+
+[project.optional-dependencies]
+train = [
+    "torch>=2.1",
+    "transformers>=4.40",
+    # tinker: installed separately per thinking-machines-lab instructions
+]
+eval = [
+    "lm-eval>=0.4.0",
+    "matplotlib",
+]
+dev = [
+    "pytest",
+    "ruff",
+]
+
+[tool.ruff]
+line-length = 100

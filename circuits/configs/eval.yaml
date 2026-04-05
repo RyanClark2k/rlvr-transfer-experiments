@@ -1,0 +1,26 @@
+# Evaluation config.
+# See experiment.md §"Evaluation Protocol".
+
+in_domain:
+  eval_set: data/boolmin_eval_500.jsonl
+  ood_set: data/ood_eval_100.jsonl
+  batch_size: 32
+  max_new_tokens: 2048
+  temperature: 0.0  # greedy for eval
+
+transfer:
+  benchmarks:
+    - math_500
+    - gsm8k
+    - aime_2024
+    - arc_challenge
+    - mmlu_pro
+    - bbh
+    - livecodebench
+    - nphardeval
+  lm_eval_harness_args:
+    num_fewshot: 0
+    batch_size: 16
+
+output:
+  dir: results/
