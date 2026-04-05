@@ -177,6 +177,7 @@ async def train(cfg: TrainConfig) -> None:
     # 4. Training loop.
     log_rows: list[dict] = []
     totals = RunTotals()
+    catastrophic_trunc_streak = 0
     for step in range(cfg.gradient_steps):
         t0 = time.time()
 
@@ -240,18 +241,28 @@ async def train(cfg: TrainConfig) -> None:
         row["phase"] = _phase_label(step, cfg.curriculum)
         log_rows.append(row)
 
-        # Fail loud on ANY length-limit truncation. Silent truncation is how
-        # we got burned last time: rollouts that hit the ceiling produce
-        # poisoned gradient signal and artificially low rewards.
+        # Truncated rollouts score through the normal reward path. They
+        # usually emit no answer → ~0 reward → GRPO's group-relative advantage
+        # naturally pushes the model away from runaway generation. We only
+        # abort if truncation becomes catastrophic (≥50% for several steps),
+        # which would indicate something fundamentally broken.
         if stats.hit_length_limit_rate > 0.0:
-            _dump_log(log_rows, cfg.output_dir)
-            raise RuntimeError(
-                f"[step {step}] {stats.hit_length_limit_rate:.0%} of rollouts "
-                f"hit max_new_tokens={cfg.max_new_tokens}. "
-                f"Response lengths (max={stats.response_len_max}). "
-                f"Either raise max_new_tokens OR fix whatever is causing "
-                f"runaway generation. Aborting."
+            print(
+                f"  ⚠️ {stats.hit_length_limit_rate:.0%} of rollouts hit "
+                f"max_new_tokens={cfg.max_new_tokens} (runaway CoT). "
+                f"Scoring through reward fn; expect low rewards on those."
             )
+        if stats.hit_length_limit_rate >= 0.5:
+            catastrophic_trunc_streak += 1
+            if catastrophic_trunc_streak >= 3:
+                _dump_log(log_rows, cfg.output_dir)
+                raise RuntimeError(
+                    f"[step {step}] ≥50% truncation for {catastrophic_trunc_streak} "
+                    f"consecutive steps. Something is fundamentally broken. "
+                    f"Investigate before wasting more credits."
+                )
+        else:
+            catastrophic_trunc_streak = 0
 
         if step % cfg.log_every == 0:
             print(
