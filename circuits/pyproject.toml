@@ -2,7 +2,7 @@
 name = "boolmin-rlvr"
 version = "0.0.1"
 description = "Boolean Circuit Minimization as RLVR Training for General Reasoning"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     "pyeda>=0.29.0",
     "numpy",
