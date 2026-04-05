@@ -52,6 +52,14 @@ def test_from_random_circuit_is_well_formed():
     assert len(tt.rows) == 16
 
 
+def test_from_random_sop_multi_output():
+    rng = random.Random(3)
+    tt = generate_from_random_sop(num_inputs=4, num_terms=3, num_outputs=3, rng=rng)
+    assert tt.num_outputs == 3
+    assert len(tt.output_names) == 3
+    assert all(len(row) == 3 for row in tt.rows)
+
+
 def test_from_output_ints_row_ordering():
     # n=2, output mask with only bit 2 set means only row 2 (A=1,B=0) is 1.
     tt = TruthTable.from_output_ints(2, [0b0100])

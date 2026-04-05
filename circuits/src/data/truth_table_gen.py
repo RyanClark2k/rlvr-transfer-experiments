@@ -103,6 +103,28 @@ class TruthTable:
         )
 
 
+    # ---- Serialization (for JSONL pool storage) ---------------------------
+
+    def to_dict(self) -> dict:
+        return {
+            "num_inputs": self.num_inputs,
+            "num_outputs": self.num_outputs,
+            "input_names": list(self.input_names),
+            "output_names": list(self.output_names),
+            "rows": [list(r) for r in self.rows],
+        }
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "TruthTable":
+        return cls(
+            num_inputs=d["num_inputs"],
+            num_outputs=d["num_outputs"],
+            input_names=tuple(d["input_names"]),
+            output_names=tuple(d["output_names"]),
+            rows=tuple(tuple(r) for r in d["rows"]),
+        )
+
+
 def default_input_names(n: int) -> tuple[str, ...]:
     """('A', 'B', ...) for n<=26, else ('X0', 'X1', ...)."""
     if n <= 26:
@@ -149,6 +171,7 @@ def generate_from_random_sop(
     num_terms: int,
     literals_per_term: tuple[int, int] = (2, 4),
     rng: random.Random | None = None,
+    num_outputs: int = 1,
 ) -> TruthTable:
     """Sample a random SOP expression of target complexity, return its TT.
 
@@ -166,20 +189,23 @@ def generate_from_random_sop(
     in_masks = _input_masks(num_inputs)
     full = _full_mask(num_inputs)
 
-    sop_mask = 0
-    for _ in range(num_terms):
-        k = rng.randint(
-            max(1, literals_per_term[0]),
-            min(num_inputs, literals_per_term[1]),
-        )
-        vars_chosen = rng.sample(range(num_inputs), k)
-        term = full
-        for v in vars_chosen:
-            pos = rng.random() < 0.5
-            term &= in_masks[v] if pos else (full ^ in_masks[v])
-        sop_mask |= term
+    output_masks: list[int] = []
+    for _ in range(num_outputs):
+        sop_mask = 0
+        for _ in range(num_terms):
+            k = rng.randint(
+                max(1, literals_per_term[0]),
+                min(num_inputs, literals_per_term[1]),
+            )
+            vars_chosen = rng.sample(range(num_inputs), k)
+            term = full
+            for v in vars_chosen:
+                pos = rng.random() < 0.5
+                term &= in_masks[v] if pos else (full ^ in_masks[v])
+            sop_mask |= term
+        output_masks.append(sop_mask)
 
-    return TruthTable.from_output_ints(num_inputs, [sop_mask])
+    return TruthTable.from_output_ints(num_inputs, output_masks)
 
 
 # ---- Uniform-random TT (raw input to Strategy B) --------------------------

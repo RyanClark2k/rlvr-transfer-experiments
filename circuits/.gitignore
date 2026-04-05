@@ -6,3 +6,7 @@ runs/
 results/
 .pytest_cache/
 *.egg-info/
+
+# Training pools are 147 MB — regenerate via scripts.generate_training_pools.
+# Eval sets (boolmin_eval_500.jsonl, ood_eval_100.jsonl) are small and versioned.
+data/training_pools/
