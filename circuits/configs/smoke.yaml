@@ -4,10 +4,11 @@
 # Expected cost: << $1 of credits. Run this FIRST after setting TINKER_API_KEY.
 
 model:
-  # Tinker doesn't have Qwen3-0.6B-Base — only the instruct-tuned 0.6B.
-  # That's fine for a smoke test (we're testing the pipeline, not learning).
-  name: Qwen/Qwen3-0.6B
-  max_new_tokens: 256      # enough for a short boolean expression on Easy
+  # Smallest Qwen model actually served on Tinker ($0.22/M tok).
+  # Tinker's served list excludes all small Qwen3 Base models despite
+  # tinker_cookbook/model_info.py listing them. Use the instruct variant.
+  name: Qwen/Qwen3-4B-Instruct-2507
+  max_new_tokens: 256      # enough for a short expression on Easy
   lora_rank: 16            # smaller rank for smoke test
 
 training:

@@ -2,7 +2,9 @@
 # See experiment.md §"Training Configuration".
 
 model:
-  name: Qwen/Qwen3-8B-Base
+  # Qwen3-8B-Base isn't served; Qwen3-8B is the available variant.
+  # $0.40/M tok prefill/sample/train.
+  name: Qwen/Qwen3-8B
   max_new_tokens: 2048
   lora_rank: 32
 
