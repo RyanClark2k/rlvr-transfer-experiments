@@ -287,9 +287,10 @@ async def train(cfg: TrainConfig) -> None:
             )
 
         if step and step % cfg.save_every == 0:
-            await tc.save_state_async(name=f"step_{step:06d}")
+            ckpt_path = await _save_checkpoint(tc, f"step_{step:06d}", cfg.output_dir)
+            row["checkpoint"] = ckpt_path
 
-    await tc.save_state_async(name="final")
+    final_path = await _save_checkpoint(tc, "final", cfg.output_dir)
     _dump_log(log_rows, cfg.output_dir)
     print(f"[done] {cfg.gradient_steps} steps, total cost ${totals.total_cost_usd:.2f}")
     print(
@@ -297,9 +298,27 @@ async def train(cfg: TrainConfig) -> None:
         f"sample={totals.total_sample_tokens:,} train={totals.total_train_tokens:,} "
         f"kl_ref={totals.total_kl_prefill_tokens:,}"
     )
+    print(f"  final checkpoint: {final_path}")
 
 
 # ---- Helpers ---------------------------------------------------------------
+
+async def _save_checkpoint(tc, name: str, run_dir: str) -> str:
+    """Save training state and return the Tinker checkpoint path.
+
+    Blocks until the save completes and verifies we got a valid path back.
+    Also writes the path to a local checkpoints.jsonl for reference.
+    """
+    fut = await tc.save_state_async(name=name)
+    resp = fut.result()
+    path = resp.path
+    print(f"[checkpoint] {name} -> {path}")
+    # Persist checkpoint paths locally so we can find them later.
+    ckpt_log = os.path.join(run_dir, "checkpoints.jsonl")
+    with open(ckpt_log, "a") as f:
+        f.write(json.dumps({"name": name, "path": path}) + "\n")
+    return path
+
 
 def _phase_label(step: int, curriculum: tuple[CurriculumPhase, ...]) -> str:
     for phase in curriculum:

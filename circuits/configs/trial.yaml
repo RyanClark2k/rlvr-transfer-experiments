@@ -1,0 +1,40 @@
+# 50-step intermediate trial — validate training dynamics before the pilot.
+# Mixed curriculum (easy → easy+medium) with KL penalty enabled.
+# Expected cost: ~$5-10 depending on medium-tier response lengths.
+
+model:
+  name: Qwen/Qwen3-4B-Instruct-2507
+  max_new_tokens: 30000
+  lora_rank: 16
+
+training:
+  algorithm: GRPO
+  learning_rate: 2.0e-5
+  batch_size: 8
+  num_generations: 4
+  kl_coeff: 0.01           # enabled: instruct model drift protection
+  kl_discount: 1.0
+  entropy_bonus: 0.01
+  gradient_steps: 50
+  warmup_steps: 0
+  temperature: 1.0
+
+data:
+  pool_dir: data/training_pools
+
+seed: 2
+
+reward:
+  correctness_weight: 1.0
+  quality_weight: 0.5
+  format_reward: 0.1
+
+curriculum:
+  phases:
+    - { start: 0, end: 50, tiers: [easy] }  # Easy-only until format/correctness converge
+
+output:
+  dir: runs/trial
+  save_every: 25
+  eval_every: 100
+  log_every: 1
