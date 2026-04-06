@@ -207,10 +207,10 @@ async def train(cfg: TrainConfig) -> None:
         advantages = compute_advantages(traj_groups)
         data_D, _metadata = assemble_training_data(traj_groups, advantages)
 
-        # 4e. KL penalty (sync function; modifies Datums in place).
+        # 4e. KL penalty (async; queries ref model for logprobs).
         kl_metrics: dict = {}
         if ref_sc is not None:
-            kl_metrics = incorporate_kl_penalty(
+            kl_metrics = await incorporate_kl_penalty(
                 data_D, ref_sc,
                 kl_penalty_coef=cfg.kl_coeff,
                 kl_discount_factor=cfg.kl_discount,
