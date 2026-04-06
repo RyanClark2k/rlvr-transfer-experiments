@@ -1,0 +1,30 @@
+[project]
+name = "rnamin-rlvr"
+version = "0.0.1"
+description = "RNA Inverse Folding as RLVR Training for General Reasoning"
+requires-python = ">=3.11"
+dependencies = [
+    "ViennaRNA>=2.6.0",
+    "numpy",
+    "pyyaml",
+    "jsonlines",
+    "pandas",
+]
+
+[project.optional-dependencies]
+train = [
+    "tinker",
+    "tinker-cookbook",
+]
+eval = [
+    "lm-eval>=0.4.0",
+    "matplotlib",
+]
+dev = [
+    "pytest",
+    "ruff",
+    "matplotlib",
+]
+
+[tool.ruff]
+line-length = 100

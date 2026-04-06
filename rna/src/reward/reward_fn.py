@@ -1,0 +1,125 @@
+"""RNA reward function — ViennaRNA-based verification.
+
+Reward in [0, 1.1]:
+  - Unparseable or wrong length      -> 0.0
+  - match_fraction < 0.8             -> 0.0 (below cooperative-folding threshold)
+  - match_fraction >= 0.8 and < 1.0  -> match_fraction * 0.9
+  - match_fraction == 1.0 (perfect)  -> 1.0 + stability_bonus
+
+See experiment.md §"Verification (Reward Signal)".
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class RewardConfig:
+    match_threshold: float = 0.8
+    stability_bonus_weight: float = 0.1
+    format_reward: float = 0.05
+
+
+@dataclass(frozen=True)
+class RewardBreakdown:
+    total: float
+    parseable: bool
+    seq_valid: bool        # correct alphabet + correct length
+    match_fraction: float
+    perfect: bool
+    mfe: float | None      # minimum free energy (only if folded)
+    predicted_structure: str | None
+    model_sequence: str | None
+
+
+# ---- Sequence parsing (permissive) -----------------------------------------
+
+_SEQ_PATTERN = re.compile(r"SEQUENCE\s*=\s*([AUGCaugc]+)", re.IGNORECASE)
+_FALLBACK_PATTERN = re.compile(r"[AUGCaugc]{10,}")
+
+
+def parse_sequence(model_output: str) -> str | None:
+    """Extract RNA sequence from model output.
+
+    Tries SEQUENCE = ... first, then falls back to the longest AUGC stretch.
+    """
+    m = _SEQ_PATTERN.search(model_output)
+    if m:
+        return m.group(1).upper()
+    matches = _FALLBACK_PATTERN.findall(model_output)
+    return matches[-1].upper() if matches else None
+
+
+# ---- Reward computation ----------------------------------------------------
+
+def compute_reward(
+    target_structure: str,
+    model_output: str,
+    config: RewardConfig = RewardConfig(),
+) -> RewardBreakdown:
+    seq = parse_sequence(model_output)
+
+    if seq is None:
+        return RewardBreakdown(
+            total=0.0, parseable=False, seq_valid=False,
+            match_fraction=0.0, perfect=False, mfe=None,
+            predicted_structure=None, model_sequence=None,
+        )
+
+    # Length check.
+    if len(seq) != len(target_structure):
+        return RewardBreakdown(
+            total=config.format_reward,  # parseable but wrong length
+            parseable=True, seq_valid=False,
+            match_fraction=0.0, perfect=False, mfe=None,
+            predicted_structure=None, model_sequence=seq,
+        )
+
+    # Alphabet check.
+    if not all(c in "AUGC" for c in seq):
+        return RewardBreakdown(
+            total=config.format_reward,
+            parseable=True, seq_valid=False,
+            match_fraction=0.0, perfect=False, mfe=None,
+            predicted_structure=None, model_sequence=seq,
+        )
+
+    # Fold with ViennaRNA.
+    import RNA  # lazy import; ViennaRNA is a C extension
+    predicted_structure, mfe = RNA.fold(seq)
+
+    # Compare structures.
+    matches = sum(1 for a, b in zip(predicted_structure, target_structure) if a == b)
+    match_fraction = matches / len(target_structure)
+
+    if match_fraction == 1.0:
+        stability_bonus = min(config.stability_bonus_weight, -mfe / 50.0)
+        total = 1.0 + max(0.0, stability_bonus)
+        return RewardBreakdown(
+            total=total, parseable=True, seq_valid=True,
+            match_fraction=1.0, perfect=True, mfe=mfe,
+            predicted_structure=predicted_structure, model_sequence=seq,
+        )
+    elif match_fraction >= config.match_threshold:
+        total = match_fraction * 0.9
+        return RewardBreakdown(
+            total=total, parseable=True, seq_valid=True,
+            match_fraction=match_fraction, perfect=False, mfe=mfe,
+            predicted_structure=predicted_structure, model_sequence=seq,
+        )
+    else:
+        return RewardBreakdown(
+            total=0.0, parseable=True, seq_valid=True,
+            match_fraction=match_fraction, perfect=False, mfe=mfe,
+            predicted_structure=predicted_structure, model_sequence=seq,
+        )
+
+
+def batch_compute_rewards(
+    targets: list[str],
+    outputs: list[str],
+    config: RewardConfig = RewardConfig(),
+) -> list[RewardBreakdown]:
+    return [compute_reward(t, o, config) for t, o in zip(targets, outputs)]
