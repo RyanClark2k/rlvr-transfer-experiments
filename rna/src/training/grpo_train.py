@@ -65,6 +65,7 @@ def load_config(path: str) -> TrainConfig:
         match_threshold=cfg["reward"]["match_threshold"],
         stability_bonus_weight=cfg["reward"]["stability_bonus_weight"],
         format_reward=cfg["reward"]["format_reward"],
+        length_match_reward=cfg["reward"].get("length_match_reward", 0.15),
     )
     curriculum = curriculum_from_config(cfg["curriculum"]["phases"])
     return TrainConfig(

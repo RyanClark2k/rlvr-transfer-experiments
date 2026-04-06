@@ -54,11 +54,20 @@ def test_reward_unparseable():
     assert result.parseable is False
 
 @pytest.mark.skipif(not HAS_VIENNA, reason="ViennaRNA not installed")
-def test_reward_wrong_fold():
+def test_reward_wrong_fold_gets_length_bonus():
     target = "(((...)))"
-    # Random sequence probably doesn't fold to target.
+    # Right length + valid alphabet but folds wrong → stepping-stone reward.
     result = compute_reward(target, "SEQUENCE = AAAAAAAAA")
     assert result.parseable is True
     assert result.seq_valid is True
-    # Might get 0 if match < 0.8 or partial if match >= 0.8
-    assert 0.0 <= result.total <= 1.1
+    # Should get the length_match_reward (0.15) since fold is < 0.8 match.
+    assert result.total == pytest.approx(0.15, abs=0.01)
+
+
+@pytest.mark.skipif(not HAS_VIENNA, reason="ViennaRNA not installed")
+def test_reward_wrong_length_no_length_bonus():
+    target = "(((...)))"
+    # Wrong length → only format_reward (0.05), NOT length_match_reward.
+    result = compute_reward(target, "SEQUENCE = AUGCAUGC")
+    assert result.total == pytest.approx(0.05, abs=0.01)
+    assert result.seq_valid is False

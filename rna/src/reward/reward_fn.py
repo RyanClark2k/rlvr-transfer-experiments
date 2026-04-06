@@ -20,6 +20,11 @@ class RewardConfig:
     match_threshold: float = 0.8
     stability_bonus_weight: float = 0.1
     format_reward: float = 0.05
+    # Stepping-stone reward for correct-length + valid-alphabet sequences that
+    # fold incorrectly. Without this, 75%+ of rollouts produce zero fold-based
+    # gradient because they fail the length gate. This gives the model a
+    # learnable path: first match length, then match structure.
+    length_match_reward: float = 0.15
 
 
 @dataclass(frozen=True)
@@ -110,8 +115,13 @@ def compute_reward(
             predicted_structure=predicted_structure, model_sequence=seq,
         )
     else:
+        # Below the cooperative-folding threshold. The fold is essentially
+        # wrong, but the model DID produce a valid sequence of the right
+        # length — that's a stepping stone worth rewarding so GRPO has
+        # gradient to push toward length-correct outputs.
+        total = config.length_match_reward
         return RewardBreakdown(
-            total=0.0, parseable=True, seq_valid=True,
+            total=total, parseable=True, seq_valid=True,
             match_fraction=match_fraction, perfect=False, mfe=mfe,
             predicted_structure=predicted_structure, model_sequence=seq,
         )

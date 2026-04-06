@@ -24,6 +24,7 @@ reward:
   match_threshold: 0.8
   stability_bonus_weight: 0.1
   format_reward: 0.05
+  length_match_reward: 0.15
 
 curriculum:
   phases:
