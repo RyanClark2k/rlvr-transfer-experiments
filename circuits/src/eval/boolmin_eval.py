@@ -1,40 +1,99 @@
-"""In-domain evaluation on the fixed BoolMin-Eval set.
+"""In-domain evaluation on the BoolMin-Eval 500 set.
 
-Metrics (per tier + overall):
-    - Correctness Rate
-    - Avg Quality Ratio (among correct)
-    - Optimal Rate (quality_ratio == 1.0)
-    - Format Compliance (parseable)
-
-See experiment.md §"In-Domain Evaluation".
+Runs the frozen eval set through Tinker inference, scores with our
+reward function, and reports per-tier metrics.
 """
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
+
+from src.data.format import format_prompt
+from src.data.truth_table_gen import TruthTable
+from src.reward.reward_fn import RewardConfig, compute_reward
+from src.solver.verify import (
+    parse_expression, parse_multi_output, verify_against_truth_table,
+    count_ast_nodes,
+)
+from src.solver.espresso_ref import ReferenceSolution
 
 
 @dataclass
-class EvalMetrics:
+class EvalResult:
+    instance_id: str
     tier: str
-    n: int
-    correctness_rate: float
-    avg_quality_ratio: float
-    optimal_rate: float
-    format_compliance: float
+    prompt: str
+    completion: str
+    parseable: bool
+    correct: bool
+    quality_ratio: float | None
+    model_gates: int | None
+    ref_gates: int
+    reward: float
 
 
-def evaluate(
-    model_outputs_path: str,
-    eval_set_path: str,
-) -> list[EvalMetrics]:
-    """Score model outputs against the fixed eval set."""
-    raise NotImplementedError
+def load_eval_set(path: str = "data/boolmin_eval_500.jsonl") -> list[dict]:
+    with open(path) as f:
+        return [json.loads(line) for line in f]
 
 
-def main() -> None:
-    raise NotImplementedError
+def score_completion(instance: dict, completion: str, reward_config: RewardConfig = RewardConfig()) -> EvalResult:
+    """Score a single completion against a BoolMin eval instance."""
+    tt = TruthTable.from_dict(instance["truth_table"])
+    prompt = format_prompt(tt)
+
+    # Rebuild reference.
+    if tt.num_outputs == 1:
+        ref_expr = parse_expression(instance["reference_sop"])
+        ref_exprs = {tt.output_names[0]: ref_expr} if ref_expr else {}
+    else:
+        ref_exprs = parse_multi_output(instance["reference_sop"], tt.output_names) or {}
+
+    ref = ReferenceSolution(
+        exprs=ref_exprs,
+        gate_count=instance["reference_ast_nodes"],
+        source="espresso-pool",
+    )
+
+    breakdown = compute_reward(tt, completion, ref, reward_config)
+
+    return EvalResult(
+        instance_id=instance["id"],
+        tier=instance["tier"],
+        prompt=prompt,
+        completion=completion,
+        parseable=breakdown.parseable,
+        correct=breakdown.correct,
+        quality_ratio=breakdown.quality_ratio,
+        model_gates=breakdown.model_gates,
+        ref_gates=breakdown.ref_gates,
+        reward=breakdown.total,
+    )
 
 
-if __name__ == "__main__":
-    main()
+def aggregate_results(results: list[EvalResult]) -> dict:
+    """Aggregate eval results by tier and overall."""
+    tiers: dict[str, list[EvalResult]] = {}
+    for r in results:
+        tiers.setdefault(r.tier, []).append(r)
+    tiers["overall"] = results
+
+    summary = {}
+    for tier, items in sorted(tiers.items()):
+        n = len(items)
+        correct = [r for r in items if r.correct]
+        summary[tier] = {
+            "n": n,
+            "parseable_rate": sum(1 for r in items if r.parseable) / n,
+            "correct_rate": len(correct) / n,
+            "avg_reward": sum(r.reward for r in items) / n,
+            "avg_quality_ratio": (
+                sum(r.quality_ratio for r in correct if r.quality_ratio is not None) / len(correct)
+                if correct else 0.0
+            ),
+            "optimal_rate": (
+                sum(1 for r in correct if r.quality_ratio is not None and r.quality_ratio >= 1.0) / n
+            ),
+        }
+    return summary

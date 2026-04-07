@@ -17,8 +17,9 @@ train = [
     "tinker-cookbook",
 ]
 eval = [
-    "lm-eval>=0.4.0",
     "matplotlib",
+    "datasets",
+    "sympy",
 ]
 dev = [
     "pytest",
