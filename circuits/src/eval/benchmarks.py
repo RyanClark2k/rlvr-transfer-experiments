@@ -86,32 +86,66 @@ def load_math500() -> list[BenchmarkItem]:
 
 def extract_math500(completion: str) -> str | None:
     # Find last \boxed{...} — handle nested braces.
-    # Search from right to left.
     matches = list(re.finditer(r"\\boxed\{", completion))
-    if not matches:
-        return None
-    last = matches[-1]
-    start = last.end()
-    depth = 1
-    i = start
-    while i < len(completion) and depth > 0:
-        if completion[i] == "{":
-            depth += 1
-        elif completion[i] == "}":
-            depth -= 1
-        i += 1
-    return completion[start:i - 1].strip() if depth == 0 else None
+    if matches:
+        last = matches[-1]
+        start = last.end()
+        depth = 1
+        i = start
+        while i < len(completion) and depth > 0:
+            if completion[i] == "{":
+                depth += 1
+            elif completion[i] == "}":
+                depth -= 1
+            i += 1
+        if depth == 0:
+            return completion[start:i - 1].strip()
+
+    # Fallback 1: "the answer is ..." or "= ..." near end of response.
+    m = re.search(r"(?:the\s+(?:final\s+)?answer\s+is|=)\s*[:\s]*(.+?)(?:\.|$)",
+                  completion[-500:], re.IGNORECASE)
+    if m:
+        ans = m.group(1).strip().rstrip(".")
+        if ans:
+            return ans
+
+    # Fallback 2: last line that looks like a math expression.
+    for line in reversed(completion.strip().split("\n")):
+        line = line.strip().strip("*").strip()
+        if line and not line.startswith(("#", "So", "Thus", "Therefore", "Hence", "We")):
+            # Skip pure prose lines.
+            if re.search(r"[\d\\]", line):
+                return line
+    return None
 
 
 def _normalize_math(s: str) -> str:
-    """Basic LaTeX normalization for string comparison."""
+    """Aggressive LaTeX normalization for string comparison."""
     s = s.strip()
     # Remove \left \right
     s = re.sub(r"\\(left|right)\s*", "", s)
-    # Remove \text{...}
-    s = re.sub(r"\\text\{([^}]*)\}", r"\1", s)
+    # Remove \text{...} and \textbf{...} etc
+    s = re.sub(r"\\text(?:bf|rm|it)?\{([^}]*)\}", r"\1", s)
     # Normalize dfrac -> frac
     s = s.replace("\\dfrac", "\\frac")
+    # \frac43 -> \frac{4}{3}  (single-char shorthand)
+    s = re.sub(r"\\frac([0-9a-zA-Z])([0-9a-zA-Z])", r"\\frac{\1}{\2}", s)
+    # \sqrt2 -> \sqrt{2}  (single-char shorthand)
+    s = re.sub(r"\\sqrt([0-9a-zA-Z])", r"\\sqrt{\1}", s)
+    # _5 -> _{5}  (single-char subscript shorthand)
+    s = re.sub(r"_([0-9a-zA-Z])(?![0-9a-zA-Z{])", r"_{\1}", s)
+    # -1/3 -> -\frac{1}{3} for comparison (inside pmatrix etc)
+    s = re.sub(r"(?<![0-9a-zA-Z])(-?\d+)/(\d+)", lambda m: f"\\frac{{{m.group(1)}}}{{{m.group(2)}}}", s)
+    # Remove degree symbols, percent signs (gold answers don't include them)
+    s = re.sub(r"\^\\circ", "", s)
+    s = re.sub(r"\\circ", "", s)
+    s = s.replace("°", "")
+    s = s.replace("\\%", "")
+    s = s.replace("%", "")
+    # Remove leading "x=" or "y=" for single-variable answers
+    s = re.sub(r"^[a-zA-Z]\s*=\s*", "", s)
+    # Remove \, spacing
+    s = s.replace("\\,", "")
     # Remove whitespace
     s = re.sub(r"\s+", "", s)
     return s
@@ -120,7 +154,10 @@ def _normalize_math(s: str) -> str:
 def score_math500(extracted: str | None, gold: str) -> bool:
     if extracted is None:
         return False
-    # Try symbolic comparison first.
+    # Normalized string match first (fastest, catches most cases).
+    if _normalize_math(extracted) == _normalize_math(gold):
+        return True
+    # Try symbolic comparison.
     try:
         from sympy.parsing.latex import parse_latex
         from sympy import simplify, S
@@ -130,8 +167,15 @@ def score_math500(extracted: str | None, gold: str) -> bool:
             return True
     except Exception:
         pass
-    # Fallback: normalized string match.
-    return _normalize_math(extracted) == _normalize_math(gold)
+    # Numeric comparison as last resort (handles "225" vs "225.0" etc).
+    try:
+        ev = float(extracted.replace(",", ""))
+        gv = float(gold.replace(",", ""))
+        if abs(ev - gv) < 1e-6:
+            return True
+    except (ValueError, TypeError):
+        pass
+    return False
 
 
 # ---- BBH -------------------------------------------------------------------

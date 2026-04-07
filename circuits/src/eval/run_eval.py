@@ -80,19 +80,23 @@ async def run_all(
             # Save detailed results.
             detail_path = os.path.join(output_dir, f"{bench_name}_{label}_detail.jsonl")
             with open(detail_path, "w") as f:
-                for s in scored:
+                for s, r in zip(scored, results):
                     f.write(json.dumps({
                         "id": s.instance_id, "tier": s.tier,
                         "parseable": s.parseable, "correct": s.correct,
                         "quality_ratio": s.quality_ratio,
                         "model_gates": s.model_gates, "ref_gates": s.ref_gates,
                         "reward": s.reward,
+                        "tokens_generated": r.tokens_generated,
+                        "stop_reason": r.stop_reason,
                     }) + "\n")
 
             all_results["benchmarks"]["boolmin"] = summary
             dt = time.time() - t0
             tokens = sum(r.tokens_generated for r in results)
-            print(f"\nBoolMin results ({dt:.0f}s, {tokens:,} tokens):")
+            n_truncated = sum(1 for r in results if r.stop_reason == "length")
+            print(f"\nBoolMin results ({dt:.0f}s, {tokens:,} tokens, "
+                  f"truncated={n_truncated}/{len(results)}):")
             for tier, m in sorted(summary.items()):
                 print(f"  {tier:10s}: n={m['n']:3d} correct={m['correct_rate']:.1%} "
                       f"parseable={m['parseable_rate']:.1%} quality={m['avg_quality_ratio']:.2f}")
@@ -119,23 +123,31 @@ async def run_all(
             # Save detailed results.
             detail_path = os.path.join(output_dir, f"{bench_name}_{label}_detail.jsonl")
             with open(detail_path, "w") as f:
-                for s in scored:
+                for s, r in zip(scored, results):
                     f.write(json.dumps({
                         "id": s.id, "correct": s.correct,
                         "extracted": s.extracted_answer, "gold": s.gold_answer,
+                        "tokens_generated": r.tokens_generated,
+                        "stop_reason": r.stop_reason,
                         **s.metadata,
                     }) + "\n")
 
+            n_truncated = sum(1 for r in results if r.stop_reason == "length")
             all_results["benchmarks"][bench_name] = {
                 "n": len(scored),
                 "accuracy": accuracy,
                 "n_correct": n_correct,
+                "n_truncated": n_truncated,
             }
 
             dt = time.time() - t0
             tokens = sum(r.tokens_generated for r in results)
+            tok_mean = tokens / len(results) if results else 0
+            tok_max = max(r.tokens_generated for r in results) if results else 0
             print(f"\n{bench_name}: {accuracy:.1%} ({n_correct}/{len(scored)}) "
-                  f"[{dt:.0f}s, {tokens:,} tokens]")
+                  f"[{dt:.0f}s, {tokens:,} tokens, "
+                  f"avg={tok_mean:.0f}/max={tok_max} tok/item, "
+                  f"truncated={n_truncated}/{len(results)}]")
 
     # Save summary.
     summary_path = os.path.join(output_dir, f"summary_{label}.json")
@@ -195,7 +207,7 @@ def main():
     run_p.add_argument("--benchmarks", default=",".join(AVAILABLE),
                        help=f"Comma-separated list from: {AVAILABLE}")
     run_p.add_argument("--output-dir", default="results/eval")
-    run_p.add_argument("--max-tokens", type=int, default=2048)
+    run_p.add_argument("--max-tokens", type=int, default=30000)
     run_p.add_argument("--batch-size", type=int, default=16)
     run_p.add_argument("--lora-rank", type=int, default=16)
     run_p.add_argument("--boolmin-eval-path", default="data/boolmin_eval_500.jsonl")

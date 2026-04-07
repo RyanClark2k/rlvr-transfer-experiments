@@ -15,13 +15,14 @@ class InferenceResult:
     prompt: str
     completion: str
     tokens_generated: int
+    stop_reason: str  # "stop" (natural) or "length" (hit max_tokens)
 
 
 async def run_inference_async(
     prompts: list[str],
     model_name: str,
     checkpoint_path: str | None = None,
-    max_tokens: int = 2048,
+    max_tokens: int = 30000,
     temperature: float = 0.0,
     batch_size: int = 16,
     lora_rank: int = 16,
@@ -84,6 +85,7 @@ async def run_inference_async(
         text = tokenizer.decode(seq.tokens, skip_special_tokens=True)
         results[idx] = InferenceResult(
             prompt=prompt, completion=text, tokens_generated=len(seq.tokens),
+            stop_reason=seq.stop_reason,
         )
 
     # Run in batches.
@@ -100,7 +102,7 @@ def run_inference(
     prompts: list[str],
     model_name: str,
     checkpoint_path: str | None = None,
-    max_tokens: int = 2048,
+    max_tokens: int = 30000,
     temperature: float = 0.0,
     batch_size: int = 16,
 ) -> list[InferenceResult]:
