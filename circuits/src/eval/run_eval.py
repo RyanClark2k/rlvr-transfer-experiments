@@ -39,6 +39,7 @@ async def run_all(
     output_dir: str,
     max_tokens: int = 2048,
     batch_size: int = 16,
+    lora_rank: int = 16,
     boolmin_eval_path: str = "data/boolmin_eval_500.jsonl",
 ) -> dict:
     from src.eval.tinker_inference import run_inference_async
@@ -67,7 +68,7 @@ async def run_all(
                 prompts=prompts, model_name=model_name,
                 checkpoint_path=checkpoint_path,
                 max_tokens=max_tokens, temperature=0.0,
-                batch_size=batch_size,
+                batch_size=batch_size, lora_rank=lora_rank,
             )
 
             scored = [
@@ -106,7 +107,7 @@ async def run_all(
                 prompts=prompts, model_name=model_name,
                 checkpoint_path=checkpoint_path,
                 max_tokens=max_tokens, temperature=0.0,
-                batch_size=batch_size,
+                batch_size=batch_size, lora_rank=lora_rank,
             )
 
             completions = [r.completion for r in results]
@@ -196,6 +197,7 @@ def main():
     run_p.add_argument("--output-dir", default="results/eval")
     run_p.add_argument("--max-tokens", type=int, default=2048)
     run_p.add_argument("--batch-size", type=int, default=16)
+    run_p.add_argument("--lora-rank", type=int, default=16)
     run_p.add_argument("--boolmin-eval-path", default="data/boolmin_eval_500.jsonl")
 
     # Compare two runs.
@@ -216,6 +218,7 @@ def main():
             output_dir=args.output_dir,
             max_tokens=args.max_tokens,
             batch_size=args.batch_size,
+            lora_rank=args.lora_rank,
             boolmin_eval_path=args.boolmin_eval_path,
         ))
     else:

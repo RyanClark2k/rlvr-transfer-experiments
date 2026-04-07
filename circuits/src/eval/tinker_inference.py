@@ -24,6 +24,7 @@ async def run_inference_async(
     max_tokens: int = 2048,
     temperature: float = 0.0,
     batch_size: int = 16,
+    lora_rank: int = 16,
 ) -> list[InferenceResult]:
     """Run inference on a list of prompts via Tinker.
 
@@ -45,7 +46,7 @@ async def run_inference_async(
     # For base model: create training client, immediately get sampler (zero LoRA).
     # For checkpoint: create training client, load state, then get sampler.
     tc = await svc.create_lora_training_client_async(
-        base_model=model_name, rank=32,
+        base_model=model_name, rank=lora_rank,
     )
     if checkpoint_path is not None:
         load_fut = await tc.load_state_async(path=checkpoint_path)
