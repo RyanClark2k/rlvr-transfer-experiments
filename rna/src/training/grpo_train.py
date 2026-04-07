@@ -159,6 +159,8 @@ async def train(cfg: TrainConfig) -> None:
             temperature=cfg.temperature,
         )
         builders = dataset.get_batch(step=step, batch_size=cfg.batch_size)
+
+        # Rollouts (G per prompt), concurrently.
         traj_groups = await asyncio.gather(*[
             do_group_rollout(env_group_builder=b, policy=policy) for b in builders
         ])

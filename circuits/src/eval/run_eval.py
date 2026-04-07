@@ -30,6 +30,8 @@ from src.eval.boolmin_eval import load_eval_set, score_completion, aggregate_res
 
 
 AVAILABLE = ["boolmin"] + list(BENCHMARKS.keys())
+# Recommended for blog post: math500, gpqa_diamond (high headroom, matches NP-Engine)
+# GSM8K and ARC are near-ceiling for Qwen3-4B; keep for completeness but not primary.
 
 
 async def run_all(
@@ -37,7 +39,7 @@ async def run_all(
     checkpoint_path: str | None,
     benchmark_names: list[str],
     output_dir: str,
-    max_tokens: int = 2048,
+    max_tokens: int = 30000,
     batch_size: int = 16,
     lora_rank: int = 16,
     boolmin_eval_path: str = "data/boolmin_eval_500.jsonl",
@@ -101,8 +103,62 @@ async def run_all(
                 print(f"  {tier:10s}: n={m['n']:3d} correct={m['correct_rate']:.1%} "
                       f"parseable={m['parseable_rate']:.1%} quality={m['avg_quality_ratio']:.2f}")
 
+        elif bench_name == "ifeval":
+            # IFEval has its own constraint-based scoring via the ifeval library.
+            import ifeval as ifeval_lib
+            bench = BENCHMARKS[bench_name]
+            items = bench.load()
+            prompts = [item.prompt for item in items]
+
+            results = await run_inference_async(
+                prompts=prompts, model_name=model_name,
+                checkpoint_path=checkpoint_path,
+                max_tokens=max_tokens, temperature=0.0,
+                batch_size=batch_size, lora_rank=lora_rank,
+            )
+
+            # Build the responses dict: prompt -> completion.
+            responses = {item.prompt: r.completion for item, r in zip(items, results)}
+
+            # Load InputExamples from the library and run evaluation.
+            input_examples = ifeval_lib.get_default_dataset()
+            evaluator = ifeval_lib.Evaluator(ifeval_lib.instruction_registry)
+            report, output_examples = evaluator.evaluate(input_examples, responses)
+
+            # Save detailed results.
+            detail_path = os.path.join(output_dir, f"{bench_name}_{label}_detail.jsonl")
+            with open(detail_path, "w") as f:
+                for item, r in zip(items, results):
+                    f.write(json.dumps({
+                        "id": item.id,
+                        "tokens_generated": r.tokens_generated,
+                        "stop_reason": r.stop_reason,
+                    }) + "\n")
+
+            n_truncated = sum(1 for r in results if r.stop_reason == "length")
+            all_results["benchmarks"]["ifeval"] = {
+                "n": len(items),
+                "n_truncated": n_truncated,
+                **report,
+            }
+
+            dt = time.time() - t0
+            tokens = sum(r.tokens_generated for r in results)
+            tok_mean = tokens / len(results) if results else 0
+            tok_max = max(r.tokens_generated for r in results) if results else 0
+
+            # Print the key metrics from the report.
+            print(f"\nIFEval results ({dt:.0f}s, {tokens:,} tokens, "
+                  f"avg={tok_mean:.0f}/max={tok_max} tok/item, "
+                  f"truncated={n_truncated}/{len(results)}):")
+            for k, v in sorted(report.items()):
+                if isinstance(v, float):
+                    print(f"  {k}: {v:.1%}")
+                else:
+                    print(f"  {k}: {v}")
+
         else:
-            # Cross-domain benchmark.
+            # Standard cross-domain benchmark (extract answer + score).
             bench = BENCHMARKS[bench_name]
             items = bench.load()
             prompts = [item.prompt for item in items]

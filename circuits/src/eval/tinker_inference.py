@@ -67,8 +67,10 @@ async def run_inference_async(
     )
 
     results: list[InferenceResult | None] = [None] * len(prompts)
+    completed = 0
 
     async def _infer(idx: int, prompt: str) -> None:
+        nonlocal completed
         convo = [{"role": "user", "content": prompt}]
         model_input = renderer.build_generation_prompt(convo)
         stop = renderer.get_stop_sequences()
@@ -87,13 +89,19 @@ async def run_inference_async(
             prompt=prompt, completion=text, tokens_generated=len(seq.tokens),
             stop_reason=seq.stop_reason,
         )
+        completed += 1
+        if completed % 10 == 0 or completed == len(prompts):
+            print(f"  [{completed}/{len(prompts)}] inferred")
 
-    # Run in batches.
-    for start in range(0, len(prompts), batch_size):
-        batch = list(enumerate(prompts[start:start + batch_size], start=start))
-        await asyncio.gather(*[_infer(idx, p) for idx, p in batch])
-        done = min(start + batch_size, len(prompts))
-        print(f"  [{done}/{len(prompts)}] inferred")
+    # Use a semaphore to limit concurrency, but process results as they
+    # complete rather than waiting for full batches.
+    sem = asyncio.Semaphore(batch_size)
+
+    async def _throttled(idx: int, prompt: str) -> None:
+        async with sem:
+            await _infer(idx, prompt)
+
+    await asyncio.gather(*[_throttled(i, p) for i, p in enumerate(prompts)])
 
     return [r for r in results if r is not None]
 

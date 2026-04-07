@@ -3,7 +3,10 @@
 
 model:
   name: Qwen/Qwen3-4B-Instruct-2507
-  max_new_tokens: 30000
+  max_new_tokens: 10000    # Covers all legitimate responses (avg 4-8K, max ~12K).
+                           # Runaway loops (30K) get truncated and scored as 0,
+                           # giving GRPO negative signal to avoid verbosity.
+                           # 30K ceiling stays for eval only.
   lora_rank: 16
 
 training:

@@ -1,6 +1,6 @@
 """Cross-domain benchmark loading, formatting, and scoring.
 
-Supports: GSM8K, MATH-500, BBH, ARC-Challenge.
+Supports: MATH-500, GPQA Diamond, GSM8K, ARC-Challenge.
 Each benchmark has: load() -> list[dict], format_prompt(item) -> str,
 extract_answer(completion) -> str, score(extracted, gold) -> bool.
 """
@@ -102,20 +102,26 @@ def extract_math500(completion: str) -> str | None:
             return completion[start:i - 1].strip()
 
     # Fallback 1: "the answer is ..." or "= ..." near end of response.
-    m = re.search(r"(?:the\s+(?:final\s+)?answer\s+is|=)\s*[:\s]*(.+?)(?:\.|$)",
+    m = re.search(r"(?:the\s+(?:final\s+)?answer\s+is|=)\s*[:\s]*(.+?)(?:\.(?:\s|$)|$)",
                   completion[-500:], re.IGNORECASE)
     if m:
         ans = m.group(1).strip().rstrip(".")
         if ans:
             return ans
 
-    # Fallback 2: last line that looks like a math expression.
+    # Fallback 2: last standalone number or short math expression.
+    # Search from end for a line that is JUST a number/expression (not a sentence).
     for line in reversed(completion.strip().split("\n")):
-        line = line.strip().strip("*").strip()
-        if line and not line.startswith(("#", "So", "Thus", "Therefore", "Hence", "We")):
-            # Skip pure prose lines.
-            if re.search(r"[\d\\]", line):
-                return line
+        line = line.strip().strip("*").strip("$").strip()
+        if not line:
+            continue
+        # A line that's purely a math answer: numbers, LaTeX, operators, no prose.
+        if re.match(r"^[-\d\\{}\[\](),./^_+= sqrtfracpi]+$", line) and len(line) < 80:
+            return line
+    # Fallback 3: last number in the text.
+    nums = re.findall(r"-?\d[\d,]*\.?\d*", completion)
+    if nums:
+        return nums[-1].replace(",", "").rstrip(".")
     return None
 
 
@@ -280,6 +286,91 @@ def score_arc(extracted: str | None, gold: str) -> bool:
     return extracted.strip().upper() == gold.strip().upper()
 
 
+# ---- GPQA Diamond -----------------------------------------------------------
+
+def load_gpqa() -> list[BenchmarkItem]:
+    """Load GPQA Diamond (198 graduate-level science questions, multiple choice)."""
+    from datasets import load_dataset
+    import random
+    ds = load_dataset("Wanfq/gpqa", "gpqa_diamond", split="train")
+    items = []
+    for i, row in enumerate(ds):
+        # Shuffle choices so correct answer isn't always in the same position.
+        # Use a deterministic shuffle keyed on question content.
+        correct = row["Correct Answer"]
+        choices = [
+            row["Correct Answer"],
+            row["Incorrect Answer 1"],
+            row["Incorrect Answer 2"],
+            row["Incorrect Answer 3"],
+        ]
+        rng = random.Random(hash(row["Question"]))
+        rng.shuffle(choices)
+        correct_idx = choices.index(correct)
+        correct_letter = chr(ord("A") + correct_idx)
+
+        formatted = "\n".join(f"{chr(ord('A') + j)}. {c}" for j, c in enumerate(choices))
+        items.append(BenchmarkItem(
+            id=f"gpqa_{i}",
+            prompt=(
+                f"{row['Question']}\n\n{formatted}\n\n"
+                f"Think step by step, then answer with just the letter (A, B, C, or D)."
+            ),
+            gold_answer=correct_letter,
+            metadata={"benchmark": "gpqa_diamond", "domain": row.get("High-level domain", "")},
+        ))
+    return items
+
+
+def extract_gpqa(completion: str) -> str | None:
+    # Look for "the answer is (X)" pattern first.
+    m = re.search(r"the answer is\s*[:\s]*\(?([A-D])\)?", completion, re.IGNORECASE)
+    if m:
+        return m.group(1).upper()
+    # Look for a standalone letter A-D near the end.
+    # Search last 200 chars to avoid picking up letters from reasoning.
+    tail = completion[-200:] if len(completion) > 200 else completion
+    m = re.search(r"\b([A-D])\b", tail)
+    return m.group(1) if m else None
+
+
+def score_gpqa(extracted: str | None, gold: str) -> bool:
+    if extracted is None:
+        return False
+    return extracted.strip().upper() == gold.strip().upper()
+
+
+# ---- IFEval -----------------------------------------------------------------
+
+def load_ifeval() -> list[BenchmarkItem]:
+    """Load IFEval (541 instruction-following prompts)."""
+    import ifeval as ifeval_lib
+    examples = ifeval_lib.get_default_dataset()
+    items = []
+    for i, ex in enumerate(examples):
+        items.append(BenchmarkItem(
+            id=f"ifeval_{i}",
+            prompt=ex.prompt,
+            gold_answer="",  # no single gold answer; scored by constraint checker
+            metadata={
+                "benchmark": "ifeval",
+                "instruction_ids": ex.instruction_id_list,
+                "kwargs": ex.kwargs,
+            },
+        ))
+    return items
+
+
+# IFEval uses its own scoring via the ifeval library, not extract+score.
+# We handle this specially in run_eval.py.
+def extract_ifeval(completion: str) -> str | None:
+    return completion  # pass-through; scoring is done externally
+
+
+def score_ifeval(extracted: str | None, gold: str) -> bool:
+    raise NotImplementedError("IFEval uses external scoring; see run_eval.py")
+
+
 # ---- Registry ---------------------------------------------------------------
 
 @dataclass
@@ -291,9 +382,10 @@ class Benchmark:
 
 
 BENCHMARKS: dict[str, Benchmark] = {
-    "gsm8k": Benchmark("gsm8k", load_gsm8k, extract_gsm8k, score_gsm8k),
     "math500": Benchmark("math500", load_math500, extract_math500, score_math500),
-    "bbh": Benchmark("bbh", load_bbh, extract_bbh, score_bbh),
+    "gpqa_diamond": Benchmark("gpqa_diamond", load_gpqa, extract_gpqa, score_gpqa),
+    "ifeval": Benchmark("ifeval", load_ifeval, extract_ifeval, score_ifeval),
+    "gsm8k": Benchmark("gsm8k", load_gsm8k, extract_gsm8k, score_gsm8k),
     "arc_challenge": Benchmark("arc_challenge", load_arc, extract_arc, score_arc),
 }
 

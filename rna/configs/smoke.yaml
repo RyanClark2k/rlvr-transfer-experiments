@@ -1,11 +1,11 @@
 # RNA smoke test. Based on BoolMin learnings:
-#   - max_new_tokens=30000 (full context, no silent truncation)
+#   - max_new_tokens=10000 (covers all legitimate responses; runaways truncated and scored as 0)
 #   - KL disabled for simplicity
 #   - Timestamped run dirs, checkpoint verification, cost tracking
 
 model:
   name: Qwen/Qwen3-4B-Instruct-2507
-  max_new_tokens: 30000
+  max_new_tokens: 10000
   lora_rank: 16
 
 training:
