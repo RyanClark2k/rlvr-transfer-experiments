@@ -1,0 +1,42 @@
+# 250-step trial: resume from 50-step checkpoint, run 200 more steps.
+# Continues easy-only training. Total training: 50 + 200 = 250 steps.
+# Estimated cost: ~$14 for the 200 new steps.
+
+model:
+  name: Qwen/Qwen3-4B-Instruct-2507
+  max_new_tokens: 10000
+  lora_rank: 16
+
+# Resume from the 50-step trial checkpoint.
+resume_from: "tinker://ad6cf904-eba9-58e6-96d3-1035fc6fbbda:train:0/weights/final"
+
+training:
+  algorithm: GRPO
+  learning_rate: 2.0e-5
+  batch_size: 8
+  num_generations: 4
+  kl_coeff: 0.01
+  kl_discount: 1.0
+  entropy_bonus: 0.01
+  gradient_steps: 200
+  warmup_steps: 0
+  temperature: 1.0
+
+data:
+  pool_dir: data/training_pools
+
+seed: 10
+
+reward:
+  correctness_weight: 1.0
+  quality_weight: 0.5
+  format_reward: 0.1
+
+curriculum:
+  phases:
+    - { start: 0, end: 200, tiers: [easy] }
+
+output:
+  dir: runs/trial_250
+  save_every: 50
+  log_every: 1

@@ -73,16 +73,7 @@ def compute_reward(
             predicted_structure=None, model_sequence=None,
         )
 
-    # Length check.
-    if len(seq) != len(target_structure):
-        return RewardBreakdown(
-            total=config.format_reward,  # parseable but wrong length
-            parseable=True, seq_valid=False,
-            match_fraction=0.0, perfect=False, mfe=None,
-            predicted_structure=None, model_sequence=seq,
-        )
-
-    # Alphabet check.
+    # Alphabet check (before length adjustment so we reject bad chars early).
     if not all(c in "AUGC" for c in seq):
         return RewardBreakdown(
             total=config.format_reward,
@@ -90,6 +81,17 @@ def compute_reward(
             match_fraction=0.0, perfect=False, mfe=None,
             predicted_structure=None, model_sequence=seq,
         )
+
+    # Length adjustment: pad with A (neutral, unpaired) or trim to match target.
+    # Wrong-length sequences get folded and scored rather than discarded,
+    # giving GRPO gradient signal where there was none. Correct-length
+    # sequences still score higher (no fold distortion from padding).
+    target_len = len(target_structure)
+    length_exact = len(seq) == target_len
+    if len(seq) < target_len:
+        seq = seq + "A" * (target_len - len(seq))
+    elif len(seq) > target_len:
+        seq = seq[:target_len]
 
     # Fold with ViennaRNA.
     import RNA  # lazy import; ViennaRNA is a C extension
@@ -99,7 +101,7 @@ def compute_reward(
     matches = sum(1 for a, b in zip(predicted_structure, target_structure) if a == b)
     match_fraction = matches / len(target_structure)
 
-    if match_fraction == 1.0:
+    if match_fraction == 1.0 and length_exact:
         stability_bonus = min(config.stability_bonus_weight, -mfe / 50.0)
         total = 1.0 + max(0.0, stability_bonus)
         return RewardBreakdown(
@@ -109,19 +111,22 @@ def compute_reward(
         )
     elif match_fraction >= config.match_threshold:
         total = match_fraction * 0.9
+        # Exact length gets full score; padded/trimmed gets a penalty.
+        if not length_exact:
+            total *= 0.8
         return RewardBreakdown(
-            total=total, parseable=True, seq_valid=True,
+            total=total, parseable=True, seq_valid=length_exact,
             match_fraction=match_fraction, perfect=False, mfe=mfe,
             predicted_structure=predicted_structure, model_sequence=seq,
         )
     else:
-        # Below the cooperative-folding threshold. The fold is essentially
-        # wrong, but the model DID produce a valid sequence of the right
-        # length — that's a stepping stone worth rewarding so GRPO has
-        # gradient to push toward length-correct outputs.
-        total = config.length_match_reward
+        # Below threshold. Give stepping-stone reward scaled by match_fraction
+        # so there's gradient toward better folds, not just a flat 0.15.
+        # Exact-length sequences score higher than padded/trimmed ones.
+        base = config.length_match_reward if length_exact else config.format_reward * 2
+        total = base + match_fraction * 0.3  # smooth gradient: 0-threshold maps to 0-0.24
         return RewardBreakdown(
-            total=total, parseable=True, seq_valid=True,
+            total=total, parseable=True, seq_valid=length_exact,
             match_fraction=match_fraction, perfect=False, mfe=mfe,
             predicted_structure=predicted_structure, model_sequence=seq,
         )

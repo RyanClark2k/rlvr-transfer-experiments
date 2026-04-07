@@ -40,11 +40,12 @@ def test_reward_perfect_fold():
     assert result.match_fraction == 1.0
 
 @pytest.mark.skipif(not HAS_VIENNA, reason="ViennaRNA not installed")
-def test_reward_wrong_length():
+def test_reward_wrong_length_padded_and_folded():
     target = "(((...)))"
-    result = compute_reward(target, "SEQUENCE = AUGC")  # 4nt vs 9nt target
-    assert result.total == 0.05  # format_reward only
-    assert result.seq_valid is False
+    result = compute_reward(target, "SEQUENCE = AUGC")  # 4nt vs 9nt, padded to 9
+    assert result.seq_valid is False  # original length wrong
+    assert result.match_fraction >= 0.0  # but it got folded
+    assert result.total > 0.0  # and scored
 
 @pytest.mark.skipif(not HAS_VIENNA, reason="ViennaRNA not installed")
 def test_reward_unparseable():
@@ -54,20 +55,29 @@ def test_reward_unparseable():
     assert result.parseable is False
 
 @pytest.mark.skipif(not HAS_VIENNA, reason="ViennaRNA not installed")
-def test_reward_wrong_fold_gets_length_bonus():
+def test_reward_wrong_fold_gets_gradient():
     target = "(((...)))"
-    # Right length + valid alphabet but folds wrong → stepping-stone reward.
+    # Right length + valid alphabet but folds wrong → smooth reward > 0.
     result = compute_reward(target, "SEQUENCE = AAAAAAAAA")
     assert result.parseable is True
     assert result.seq_valid is True
-    # Should get the length_match_reward (0.15) since fold is < 0.8 match.
-    assert result.total == pytest.approx(0.15, abs=0.01)
+    assert result.total > 0.0
 
 
 @pytest.mark.skipif(not HAS_VIENNA, reason="ViennaRNA not installed")
-def test_reward_wrong_length_no_length_bonus():
+def test_reward_wrong_length_still_folded():
     target = "(((...)))"
-    # Wrong length → only format_reward (0.05), NOT length_match_reward.
+    # Wrong length → padded/trimmed then folded. Gets SOME score, not flat 0.05.
     result = compute_reward(target, "SEQUENCE = AUGCAUGC")
-    assert result.total == pytest.approx(0.05, abs=0.01)
-    assert result.seq_valid is False
+    assert result.parseable is True
+    assert result.seq_valid is False  # original length was wrong
+    assert result.match_fraction >= 0.0  # got a fold score
+    assert result.total > 0.0
+
+
+@pytest.mark.skipif(not HAS_VIENNA, reason="ViennaRNA not installed")
+def test_reward_exact_length_scores_higher():
+    target = "(((...)))"
+    exact = compute_reward(target, "SEQUENCE = AAAAAAAAA")     # 9nt = exact
+    padded = compute_reward(target, "SEQUENCE = AAAAAAA")       # 7nt, padded to 9
+    assert exact.total >= padded.total

@@ -59,6 +59,7 @@ class TrainConfig:
     save_every: int
     log_every: int
     seed: int
+    resume_from: str | None = None  # Tinker checkpoint path to resume from
 
 
 def load_config(path: str) -> TrainConfig:
@@ -91,6 +92,7 @@ def load_config(path: str) -> TrainConfig:
         save_every=cfg["output"]["save_every"],
         log_every=cfg["output"].get("log_every", 10),
         seed=cfg.get("seed", 0),
+        resume_from=cfg.get("resume_from", None),
     )
 
 
@@ -135,12 +137,19 @@ async def train(cfg: TrainConfig) -> None:
     _dump_config(cfg)
     print(f"[init] run dir: {run_dir}")
 
-    # 1. Service + LoRA training client.
+    # 1. Service + training client.
     svc = tinker.ServiceClient()
-    tc = await svc.create_lora_training_client_async(
-        base_model=cfg.model_name, rank=cfg.lora_rank,
-    )
-    print(f"[init] training client: {cfg.model_name} (LoRA rank {cfg.lora_rank})")
+    if cfg.resume_from:
+        # Resume from checkpoint with optimizer state preserved.
+        tc = await svc.create_training_client_from_state_with_optimizer_async(
+            path=cfg.resume_from,
+        )
+        print(f"[init] resumed from checkpoint (with optimizer): {cfg.resume_from}")
+    else:
+        tc = await svc.create_lora_training_client_async(
+            base_model=cfg.model_name, rank=cfg.lora_rank,
+        )
+        print(f"[init] training client: {cfg.model_name} (LoRA rank {cfg.lora_rank})")
 
     # 2. Renderer (matched to the base model) + dataset.
     tokenizer = tc.get_tokenizer()

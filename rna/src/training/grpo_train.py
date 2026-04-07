@@ -56,6 +56,7 @@ class TrainConfig:
     save_every: int
     log_every: int
     seed: int
+    resume_from: str | None = None
 
 
 def load_config(path: str) -> TrainConfig:
@@ -86,6 +87,7 @@ def load_config(path: str) -> TrainConfig:
         save_every=cfg["output"]["save_every"],
         log_every=cfg["output"].get("log_every", 1),
         seed=cfg.get("seed", 0),
+        resume_from=cfg.get("resume_from", None),
     )
 
 
@@ -122,10 +124,16 @@ async def train(cfg: TrainConfig) -> None:
     print(f"[init] run dir: {run_dir}")
 
     svc = tinker.ServiceClient()
-    tc = await svc.create_lora_training_client_async(
-        base_model=cfg.model_name, rank=cfg.lora_rank,
-    )
-    print(f"[init] training client: {cfg.model_name} (LoRA rank {cfg.lora_rank})")
+    if cfg.resume_from:
+        tc = await svc.create_training_client_from_state_with_optimizer_async(
+            path=cfg.resume_from,
+        )
+        print(f"[init] resumed from checkpoint (with optimizer): {cfg.resume_from}")
+    else:
+        tc = await svc.create_lora_training_client_async(
+            base_model=cfg.model_name, rank=cfg.lora_rank,
+        )
+        print(f"[init] training client: {cfg.model_name} (LoRA rank {cfg.lora_rank})")
 
     tokenizer = tc.get_tokenizer()
     renderer_name = model_info.get_recommended_renderer_name(cfg.model_name)
