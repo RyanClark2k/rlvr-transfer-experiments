@@ -58,3 +58,8 @@
 
 Tinker 50-step echo-back format checkpoint:
 tinker://ddd3cc05-89a4-520f-a068-57db10b3a159:train:0/weights/final
+
+150 Step
+
+math500: 91.2% (456/500) [2144s, 879,335 tokens, avg=1759/max=25000 tok/item, truncated=7/500]
+
