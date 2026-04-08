@@ -28,6 +28,18 @@ def test_parse_sequence_too_short():
     # Fallback requires >=10 chars
     assert parse_sequence("AUGC") is None
 
+def test_parse_echo_format():
+    out = "Sequence:  A G G C A U G C A U"
+    assert parse_sequence(out) == "AGGCAUGCAU"
+
+def test_parse_echo_with_preamble():
+    out = "Let me think...\n\nStructure: . . ( ( ( . . . ) ) )\nSequence:  A A G G G A A A C C C"
+    assert parse_sequence(out) == "AAGGGAAACCC"
+
+def test_parse_echo_takes_last():
+    out = "Sequence:  A A A\nRevised:\nSequence:  G G G"
+    assert parse_sequence(out) == "GGG"
+
 # ---- Reward (requires ViennaRNA) -------------------------------------------
 
 @pytest.mark.skipif(not HAS_VIENNA, reason="ViennaRNA not installed")

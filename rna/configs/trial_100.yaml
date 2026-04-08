@@ -1,0 +1,38 @@
+# RNA 150-step total: resume from 50-step echo-back checkpoint, run 100 more.
+# Estimated cost: ~$8 for the 100 new steps.
+
+model:
+  name: Qwen/Qwen3-4B-Instruct-2507
+  max_new_tokens: 10000
+  lora_rank: 16
+
+resume_from: "tinker://ddd3cc05-89a4-520f-a068-57db10b3a159:train:0/weights/final"
+
+training:
+  algorithm: GRPO
+  learning_rate: 2.0e-5
+  batch_size: 8
+  num_generations: 4
+  kl_coeff: 0.01
+  kl_discount: 1.0
+  entropy_bonus: 0.01
+  gradient_steps: 100
+  warmup_steps: 0
+  temperature: 1.0
+
+seed: 20
+
+reward:
+  match_threshold: 0.8
+  stability_bonus_weight: 0.1
+  format_reward: 0.05
+  length_match_reward: 0.15
+
+curriculum:
+  phases:
+    - { start: 0, end: 50, tiers: [easy] }
+
+output:
+  dir: runs/trial_100
+  save_every: 50
+  log_every: 1

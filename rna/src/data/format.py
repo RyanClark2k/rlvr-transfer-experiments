@@ -1,14 +1,12 @@
 """Prompt formatting: RNAStructure -> text prompt for the model.
 
-Key design decision: we provide the length explicitly and annotate paired
-positions because LLMs cannot reliably count characters in a dot-bracket
-string. 75% of failures in the initial smoke test were pure length mismatch.
+Uses the echo-back format: the model fills in one nucleotide per position,
+aligned with the structure characters. This makes length mismatches
+structurally impossible — each structure character maps to exactly one
+nucleotide in the output.
 
-The annotated format gives the model:
-  1. Explicit target length
-  2. Each position numbered with its structure character
-  3. Which positions pair with which (and must be complementary)
-  4. A template showing the output format with the correct number of slots
+Space-separated single characters tokenize cleanly on Qwen3 (1 token per
+nucleotide: ĠA, ĠG, ĠC, ĠU).
 """
 
 from __future__ import annotations
@@ -21,41 +19,43 @@ def format_prompt(structure: RNAStructure) -> str:
     n = len(db)
     pairs = _find_pairs(db)
 
-    # Build the position-by-position annotation.
-    lines = []
+    # Spaced structure line.
+    spaced_struct = " ".join(db)
+
+    # Pair annotation: which positions pair with which.
+    pair_notes = []
     for i, c in enumerate(db):
-        pos = i + 1  # 1-indexed for readability
+        pos = i + 1
         if c == "(":
             partner = pairs[i] + 1
-            lines.append(f"  {pos:3d}: (  paired with position {partner} — place a base pair (G-C, A-U, or G-U)")
+            pair_notes.append(f"  Position {pos} pairs with position {partner} (must be complementary: G-C, A-U, or G-U)")
         elif c == ")":
             partner = pairs[i] + 1
-            lines.append(f"  {pos:3d}: )  paired with position {partner}")
-        else:
-            lines.append(f"  {pos:3d}: .  unpaired — any nucleotide")
+            pair_notes.append(f"  Position {pos} pairs with position {partner}")
+    pair_annotation = "\n".join(pair_notes)
 
-    annotation = "\n".join(lines)
-
-    # Build a template with underscores to make length unambiguous.
-    template = "_" * n
+    # Underscore template, spaced.
+    template = " ".join("_" * n)
 
     return (
-        f"Design an RNA sequence of exactly {n} nucleotides (A, U, G, C) that folds "
-        f"into the following secondary structure:\n"
+        f"Design an RNA sequence of exactly {n} nucleotides that folds into "
+        f"this secondary structure:\n"
         f"\n"
-        f"Target structure ({n} positions):\n"
-        f"{db}\n"
+        f"Structure: {spaced_struct}\n"
         f"\n"
-        f"Position guide:\n"
-        f"{annotation}\n"
+        f"Paired positions:\n"
+        f"{pair_annotation}\n"
         f"\n"
         f"Rules:\n"
-        f"- Your sequence must be exactly {n} characters long\n"
+        f"- Fill in exactly one nucleotide (A, U, G, or C) per position\n"
         f"- Paired positions must form Watson-Crick (G-C, A-U) or wobble (G-U) base pairs\n"
-        f"- The sequence must fold into the target structure as its minimum free energy (MFE) structure\n"
+        f"- The sequence must fold into the target structure as its MFE structure\n"
         f"\n"
-        f"Express your answer as: SEQUENCE = <{n} nucleotides>\n"
-        f"Template: SEQUENCE = {template}"
+        f"Write your answer by filling in the template below (one letter per position, "
+        f"space-separated):\n"
+        f"\n"
+        f"Structure: {spaced_struct}\n"
+        f"Sequence:  {template}"
     )
 
 

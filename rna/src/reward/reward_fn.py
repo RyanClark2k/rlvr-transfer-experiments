@@ -41,18 +41,40 @@ class RewardBreakdown:
 
 # ---- Sequence parsing (permissive) -----------------------------------------
 
+# Echo-back format: "Sequence:  A G G C A U ..."
+_ECHO_PATTERN = re.compile(
+    r"Sequence:\s+((?:[AUGCaugc]\s*)+)", re.IGNORECASE
+)
+# Old format: "SEQUENCE = AGGCAU..."
 _SEQ_PATTERN = re.compile(r"SEQUENCE\s*=\s*([AUGCaugc]+)", re.IGNORECASE)
+# Fallback: any long stretch of AUGC
 _FALLBACK_PATTERN = re.compile(r"[AUGCaugc]{10,}")
 
 
 def parse_sequence(model_output: str) -> str | None:
     """Extract RNA sequence from model output.
 
-    Tries SEQUENCE = ... first, then falls back to the longest AUGC stretch.
+    Tries (in order):
+      1. Echo-back format: "Sequence:  A G G C A U ..." (space-separated)
+      2. Contiguous format: "SEQUENCE = AGGCAU..."
+      3. Fallback: last long stretch of AUGC characters
+    Takes the LAST match (model may revise its answer).
     """
-    m = _SEQ_PATTERN.search(model_output)
-    if m:
-        return m.group(1).upper()
+    # 1. Echo-back: find all "Sequence: ..." lines, take last.
+    echo_matches = list(_ECHO_PATTERN.finditer(model_output))
+    if echo_matches:
+        raw = echo_matches[-1].group(1)
+        # Strip spaces to get contiguous sequence.
+        seq = re.sub(r"\s+", "", raw).upper()
+        if seq and all(c in "AUGC" for c in seq):
+            return seq
+
+    # 2. SEQUENCE = ... (contiguous).
+    seq_matches = list(_SEQ_PATTERN.finditer(model_output))
+    if seq_matches:
+        return seq_matches[-1].group(1).upper()
+
+    # 3. Fallback: last long AUGC stretch.
     matches = _FALLBACK_PATTERN.findall(model_output)
     return matches[-1].upper() if matches else None
 
