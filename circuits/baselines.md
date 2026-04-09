@@ -56,8 +56,9 @@ real transfer rather than noise. IFEval gains at 50 steps did not hold at 250.
    benchmark using 10 NP-hard tasks.
 
 2. **RNA training does not transfer positively.** Despite strong in-domain
-   learning (match 0.54→0.90, perfect 3%→37%), RNA-RLVR degraded GPQA by
-   -4.1 and IFEval by -1.5. The task domain matters for cross-domain transfer.
+   learning (held-out eval: perfect fold 30%→52%, match 0.73→0.93), RNA-RLVR
+   degraded GPQA by -4.1 and IFEval by -1.5. The task domain matters for
+   cross-domain transfer.
 
 3. **Alignment tax.** Both tasks show slight IFEval degradation at longer
    training (BoolMin -0.4, RNA -1.5). RNA's is worse, possibly because the
@@ -66,6 +67,22 @@ real transfer rather than noise. IFEval gains at 50 steps did not hold at 250.
 
 4. **MATH-500 is unaffected.** Neither task moved math performance meaningfully.
    Math reasoning appears orthogonal to both BoolMin and RNA at this scale.
+
+## RNA In-Domain Eval (held-out 100 items, Easy tier)
+
+| Metric | Base | 150-step trained | Δ |
+|---|---|---|---|
+| Perfect fold rate | 30% (30/100) | 52% (52/100) | **+22 pts** |
+| Match fraction | 0.729 | 0.927 | **+0.198** |
+| Parseable | 92% | 98% | +6 pts |
+| Seq valid (exact length) | 56% | 57% | +1 pt |
+| Avg reward | 0.608 | 0.845 | +0.237 |
+
+The model learned RNA design: perfect fold rate nearly doubled on held-out data.
+Match fraction 0.73→0.93 means the model gets ~93% of positions right even on
+imperfect folds. However, exact-length output (seq_valid) barely improved —
+the improvement came from better fold quality via the pad/trim scoring mechanism,
+not from better length matching.
 
 ## Checkpoints
 
