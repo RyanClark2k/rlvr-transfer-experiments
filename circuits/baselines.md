@@ -85,6 +85,12 @@ Cost: base ~$7.7 (6.2M tokens, 11131s), trained ~$7.7 (6.2M tokens, 12587s).
 Training on easy-tier-only generalizes to harder tiers: medium +21.6, expert +13.6.
 Hard tier remains near-zero — these problems likely exceed 4B model capacity.
 
+Note: expert scores higher than hard despite the name. The tiers measure different
+axes: hard scales input count (7–8 inputs, 128–256 truth table rows, mean 145 AST
+node solutions), while expert keeps inputs moderate (5–6) but adds multiple outputs.
+Each expert output is a medium-complexity function, so the per-output difficulty is
+lower. The input dimensionality explosion in hard is the real difficulty wall.
+
 ## RNA In-Domain Eval (held-out 100 items, Easy tier)
 
 | Metric | Base | 150-step trained | Δ |
