@@ -68,6 +68,23 @@ real transfer rather than noise. IFEval gains at 50 steps did not hold at 250.
 4. **MATH-500 is unaffected.** Neither task moved math performance meaningfully.
    Math reasoning appears orthogonal to both BoolMin and RNA at this scale.
 
+## BoolMin In-Domain Eval (500 items, all tiers)
+
+| Tier | n | Base Correct | Trained Correct | Δ | Base Parseable | Trained Parseable |
+|---|---|---|---|---|---|---|
+| Easy | 125 | 67.2% | 94.4% | **+27.2** | 69.6% | 99.2% |
+| Medium | 125 | 12.0% | 33.6% | **+21.6** | 34.4% | 78.4% |
+| Hard | 125 | 0.0% | 1.6% | +1.6 | 8.0% | 32.0% |
+| Expert | 125 | 8.8% | 22.4% | **+13.6** | 51.2% | 64.8% |
+| **Overall** | **500** | **22.0%** | **38.0%** | **+16.0** | **40.8%** | **68.6%** |
+
+Quality ratio (correct outputs only): base 0.90, trained 0.91.
+Truncated: base 157/500, trained 161/500.
+Cost: base ~$7.7 (6.2M tokens, 11131s), trained ~$7.7 (6.2M tokens, 12587s).
+
+Training on easy-tier-only generalizes to harder tiers: medium +21.6, expert +13.6.
+Hard tier remains near-zero — these problems likely exceed 4B model capacity.
+
 ## RNA In-Domain Eval (held-out 100 items, Easy tier)
 
 | Metric | Base | 150-step trained | Δ |
