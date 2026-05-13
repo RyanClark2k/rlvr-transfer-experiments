@@ -73,13 +73,19 @@ def score_completion(instance: dict, completion: str, reward_config: RewardConfi
 
 
 def aggregate_results(results: list[EvalResult]) -> dict:
-    """Aggregate eval results by tier and overall."""
+    """Aggregate eval results by tier and overall.
+
+    Also exposes top-level `n` / `n_correct` / `accuracy` matching the schema
+    used by the cross-domain benchmarks, so a generic summary reader gets a
+    headline number from `summary["benchmarks"]["boolmin"]["accuracy"]`
+    without having to know about the per-tier nesting.
+    """
     tiers: dict[str, list[EvalResult]] = {}
     for r in results:
         tiers.setdefault(r.tier, []).append(r)
     tiers["overall"] = results
 
-    summary = {}
+    summary: dict = {}
     for tier, items in sorted(tiers.items()):
         n = len(items)
         correct = [r for r in items if r.correct]
@@ -96,4 +102,8 @@ def aggregate_results(results: list[EvalResult]) -> dict:
                 sum(1 for r in correct if r.quality_ratio is not None and r.quality_ratio >= 1.0) / n
             ),
         }
+    overall = summary["overall"]
+    summary["n"] = overall["n"]
+    summary["n_correct"] = round(overall["correct_rate"] * overall["n"])
+    summary["accuracy"] = overall["correct_rate"]
     return summary

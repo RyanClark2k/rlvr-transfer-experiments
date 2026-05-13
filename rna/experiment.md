@@ -363,9 +363,10 @@ rnamin-rlvr/
 │   │   ├── grpo_train.py          # Tinker GRPO training integration
 │   │   └── curriculum.py          # Difficulty curriculum scheduler
 │   └── eval/
-│       ├── rna_eval.py            # In-domain evaluation
-│       ├── transfer_eval.py       # Cross-domain benchmark evaluation
-│       └── analysis.py            # Results aggregation and plotting
+│       └── rna_eval.py            # In-domain ViennaRNA evaluation.
+│                                  # Cross-domain runs share circuits/'s
+│                                  # benchmarks.py + run_eval.py against the
+│                                  # RNA checkpoint.
 ├── data/
 │   ├── rna_eval_400.jsonl         # Fixed in-domain eval set
 │   ├── eterna100.jsonl            # Eterna100 benchmark
@@ -377,7 +378,7 @@ rnamin-rlvr/
 │   ├── run_eval.sh                # Full evaluation pipeline
 │   └── install_deps.sh            # Install ViennaRNA + dependencies
 └── analysis/
-    └── plot_results.py            # Generate paper figures
+    └── plot_run.py                # Per-run training trajectory plots
 ```
 
 ---

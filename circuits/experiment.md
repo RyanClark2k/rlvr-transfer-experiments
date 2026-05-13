@@ -280,9 +280,11 @@ boolmin-rlvr/
 │   │   ├── grpo_train.py       # Main RLVR training loop
 │   │   └── curriculum.py       # Difficulty curriculum scheduler
 │   └── eval/
-│       ├── boolmin_eval.py     # In-domain evaluation
-│       ├── transfer_eval.py    # Cross-domain benchmark evaluation
-│       └── analysis.py         # Results aggregation and plotting
+│       ├── boolmin_eval.py     # In-domain scoring against the eval pool
+│       ├── benchmarks.py       # Cross-domain loaders/scorers
+│       │                       # (MATH-500, GPQA Diamond, IFEval, GSM8K, ARC)
+│       ├── tinker_inference.py # Tinker SamplingClient driver
+│       └── run_eval.py         # Eval CLI (in-domain + cross-domain)
 ├── data/
 │   ├── boolmin_eval_500.jsonl  # Fixed in-domain eval set
 │   └── ood_eval_100.jsonl      # Out-of-distribution eval set
@@ -292,7 +294,7 @@ boolmin-rlvr/
 │   ├── run_eval.sh             # Full evaluation pipeline
 │   └── run_ablations.sh        # All ablation experiments
 └── analysis/
-    └── plot_results.py         # Generate paper figures
+    └── plot_run.py             # Per-run training trajectory plots
 ```
 
 ---
@@ -315,7 +317,8 @@ boolmin-rlvr/
 
 ### Phase 3: Evaluation (Week 3-4)
 11. `boolmin_eval.py` — in-domain evaluation
-12. `transfer_eval.py` — cross-domain benchmarks (use lm-evaluation-harness)
+12. `benchmarks.py` + `run_eval.py` — cross-domain benchmarks
+    (MATH-500, GPQA Diamond, IFEval, GSM8K, ARC-Challenge) served via Tinker
 13. Run full evaluation suite on pilot model
 14. Iterate on hyperparameters based on results
 
