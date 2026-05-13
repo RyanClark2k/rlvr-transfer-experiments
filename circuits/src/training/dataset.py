@@ -4,12 +4,9 @@ tinker-cookbook's RL loop pulls `EnvGroupBuilder` objects from a dataset
 interface. Each step consumes `groups_per_batch` builders, and each builder
 produces `num_envs = group_size` identical environments (one per rollout).
 
-We implement this as an infinite stream driven by the curriculum.
-
-Uncertainty: the exact dataset interface name in tinker-cookbook may be
-`Dataset`, `RLDataset`, `DatasetBuilder`, or similar. See docs/tinker_notes.md.
-The duck-typed methods (`get_batch`, `__len__`) match the pattern used in
-`tinker_cookbook/recipes/math_rl/train.py`. TODO: verify against installed SDK.
+We implement this as an infinite stream driven by the curriculum, duck-typed
+to match the `get_batch` / `__len__` pattern used in
+`tinker_cookbook/recipes/math_rl/train.py`.
 """
 
 from __future__ import annotations

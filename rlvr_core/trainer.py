@@ -27,6 +27,7 @@ import asyncio
 import datetime
 import json
 import os
+import subprocess
 import time
 from dataclasses import asdict, dataclass
 from typing import Any, Callable
@@ -298,11 +299,33 @@ def _dump_config(cfg: TrainConfig, extra: dict | None) -> None:
              "tiers": [t.value for t in p.tiers]}
             for p in cfg.curriculum
         ],
+        "git": _git_state(),
     }
     if extra:
         d["task_config"] = extra
     with open(path, "w") as f:
         json.dump(d, f, indent=2)
+
+
+def _git_state() -> dict[str, str | bool]:
+    """Capture the producing commit and whether the working tree was dirty.
+
+    Best-effort: returns {"available": False} if not in a git repo or git is
+    not installed. Never raises — a missing git state shouldn't abort training.
+    """
+    try:
+        sha = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"],
+            stderr=subprocess.DEVNULL, text=True,
+        ).strip()
+        # `git status --porcelain` is empty when the tree is clean.
+        dirty = bool(subprocess.check_output(
+            ["git", "status", "--porcelain"],
+            stderr=subprocess.DEVNULL, text=True,
+        ).strip())
+        return {"available": True, "sha": sha, "dirty": dirty}
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return {"available": False}
 
 
 def _dump_log(rows: list[dict], out_dir: str) -> None:

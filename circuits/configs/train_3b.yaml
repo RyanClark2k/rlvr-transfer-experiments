@@ -41,13 +41,7 @@ curriculum:
     - { start: 1000, end: 2500, tiers: [easy, medium] }
     - { start: 2500, end: 5000, tiers: [easy, medium, hard] }
 
-reward_server:
-  host: 127.0.0.1
-  port: 8765
-  cache_dir: .cache/reference_solutions
-
 output:
   dir: runs/pilot_3b
   save_every: 500
-  eval_every: 250
   log_every: 10

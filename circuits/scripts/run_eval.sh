@@ -12,14 +12,14 @@ OUTPUT_DIR="${3:-results/eval}"
 BENCHMARKS="${BENCHMARKS:-boolmin,math500,gpqa_diamond,ifeval}"
 
 # Trained.
-python -m src.eval.run_eval \
+python -m src.eval.run_eval run \
     --model "$MODEL" \
     --checkpoint "$CHECKPOINT" \
     --benchmarks "$BENCHMARKS" \
     --output-dir "$OUTPUT_DIR"
 
 # Base (no --checkpoint).
-python -m src.eval.run_eval \
+python -m src.eval.run_eval run \
     --model "$MODEL" \
     --benchmarks "$BENCHMARKS" \
     --output-dir "$OUTPUT_DIR"
