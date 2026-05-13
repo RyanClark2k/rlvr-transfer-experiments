@@ -15,9 +15,10 @@ import json
 import random
 from dataclasses import dataclass
 
+from rlvr_core import CurriculumPhase, sample_tier
+
 from src.data.difficulty import Tier, TierSpec, TIER_SPECS
 from src.data.structure_gen import RNAStructure, generate_structure
-from src.training.curriculum import CurriculumPhase, sample_tier
 
 
 @dataclass(frozen=True)

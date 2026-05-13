@@ -8,14 +8,8 @@ generation; actual difficulty is measured post-hoc by Espresso gate count.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
 
-
-class Tier(str, Enum):
-    EASY = "easy"
-    MEDIUM = "medium"
-    HARD = "hard"
-    EXPERT = "expert"  # eval-only
+from rlvr_core import Tier  # re-exported so existing call sites keep working
 
 
 @dataclass(frozen=True)

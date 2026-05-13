@@ -17,8 +17,9 @@ from __future__ import annotations
 import random
 from dataclasses import dataclass
 
+from rlvr_core import CurriculumPhase
+
 from src.reward.reward_fn import RewardConfig
-from src.training.curriculum import CurriculumPhase
 from src.training.env import make_env_payload, make_group_builder
 from src.training.instance_stream import InstanceStream
 

@@ -13,13 +13,14 @@ import os
 import random
 from dataclasses import dataclass
 
+from rlvr_core import CurriculumPhase, sample_tier
+
 from src.data.difficulty import Tier
 from src.data.truth_table_gen import TruthTable
 from src.solver.espresso_ref import ReferenceSolution
 from src.solver.verify import (
     Expr, parse_expression, parse_multi_output,
 )
-from src.training.curriculum import CurriculumPhase, sample_tier
 
 
 @dataclass(frozen=True)
